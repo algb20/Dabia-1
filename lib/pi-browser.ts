@@ -14,13 +14,14 @@
 const PI_BROWSER_PACKAGE = "pi.browser"
 const PI_BROWSER_PLAY_URL = "https://play.google.com/store/apps/details?id=pi.browser"
 
-// هل نحن داخل Pi Browser أصلاً؟ نتحقّق من حقن SDK ومن سلسلة الوكيل.
-export function isInsidePiBrowser(): boolean {
-  if (typeof window === "undefined") return false
-  if ((window as any).Pi) return true
-  const ua = navigator.userAgent || ""
-  return /PiBrowser/i.test(ua)
-}
+// هل نحن داخل Pi Browser أصلاً؟
+//
+// سابقاً كان هذا يعتبر وجود window.Pi دليلاً كافياً — وهو خطأ: سكربت الـSDK
+// في layout.tsx يُحمَّل في كل المتصفّحات، فيُعرّف window.Pi في كروم أيضاً.
+// النتيجة أن الدالة كانت تُرجع true دائماً، فلا تظهر بوّابة «افتح في Pi Browser»
+// لمن يفتح رابط مشاركة خارج Pi. الكشف الصحيح يعتمد على المضيف وسلسلة الوكيل،
+// وهو موحَّد الآن في lib/pi-mode.ts حتى لا يتفرّع منطقان متنافسان.
+export { isPiClient as isInsidePiBrowser } from "./pi-mode"
 
 function isAndroid(): boolean {
   return typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "")

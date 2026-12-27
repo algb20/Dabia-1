@@ -11,7 +11,11 @@ const appDescription = APP_CONFIG.DESCRIPTION;
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://dabia-app.vercel.app"),
-  title: "Dabia — Smart Commerce on Pi Network",
+  // The app name carries no "Pi". Pi's trademark policy allows an app name to
+  // include "Pi" only under a signed Trademark Licensing Agreement, so the
+  // product is simply "Dabia". Describing what it does — that it runs on Pi —
+  // is permitted, and the description below does exactly that.
+  title: "Dabia — Smart Social Commerce",
   description: appDescription,
   alternates: { canonical: "/" },
   manifest: "/manifest.json",
@@ -52,6 +56,27 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   var t = localStorage.getItem("dabia_theme") || "dark";
                   var dark = t === "dark" || (t === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
                   document.documentElement.classList.toggle("dark", dark);
+                } catch (e) {}
+              })();
+            `,
+          }}
+        />
+        {/* Marks the document as the Pi surface BEFORE first paint, so the CSS
+            rule on `.pi-only-hide` suppresses email sign-in and card checkout
+            with no visible frame in between. React gates the same affordances
+            a moment later; this only removes the flash. Kept in sync with
+            lib/pi-mode.ts — change the host list in both places. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `
+              (function () {
+                try {
+                  var h = (location.hostname || "").toLowerCase();
+                  var onPiHost = /(^|\\.)(pinet|minepi)\\.com$/.test(h);
+                  var inPiBrowser = /PiBrowser/i.test(navigator.userAgent || "");
+                  if (onPiHost || inPiBrowser) {
+                    document.documentElement.setAttribute("data-pi", "1");
+                  }
                 } catch (e) {}
               })();
             `,

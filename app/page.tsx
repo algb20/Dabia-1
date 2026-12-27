@@ -17,6 +17,7 @@ import { CommentsThread } from "@/components/comments-thread"
 import { PiBrowserGate } from "@/components/pi-browser-gate"
 import { ConnectionsModal } from "@/components/connections-modal"
 import DiscoverFab from "@/components/discover-fab"
+import { usePiMode } from "@/components/pi-mode"
 import {
   Home, Search, User, Sparkles, Bell, Star,
   BarChart3, Wallet, Shield, CheckCircle2,
@@ -233,6 +234,35 @@ function useRealStats() {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const fmtPi  = (n: number) => `${n.toLocaleString()}π`
+
+// A product's `image` is either an uploaded URL or a single emoji standing in
+// for one. Handing an emoji to <img src> makes the browser request it as a
+// relative path — six 404s on the home page alone — and the onError handler
+// then hides the element, so the card renders as an empty grey square. Render
+// the emoji as text instead, which is what it was always meant to be.
+const isImageUrl = (src: string | undefined | null): boolean =>
+  !!src && (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/") || src.startsWith("data:"))
+
+function ProductMedia({
+  src, alt, className = "", emojiClassName = "text-5xl", eager = false,
+}: {
+  src?: string | null; alt: string; className?: string; emojiClassName?: string; eager?: boolean
+}) {
+  if (isImageUrl(src)) {
+    return (
+      <img
+        src={src as string} alt={alt} className={className}
+        loading={eager ? "eager" : "lazy"} decoding="async"
+        onError={e => { (e.target as HTMLImageElement).style.opacity = "0" }}
+      />
+    )
+  }
+  return (
+    <span role="img" aria-label={alt} className={`flex h-full w-full items-center justify-center select-none ${emojiClassName}`}>
+      {src || "📦"}
+    </span>
+  )
+}
 const fmtNum = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
 const HIGH_VALUE = 500
 
@@ -353,8 +383,9 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
     >
       {/* Image */}
       <div className="relative overflow-hidden bg-secondary/30 aspect-square sm:aspect-[3/4]">
-        <img src={p.image} alt={p.name} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" decoding="async"
-          onError={e => { (e.target as HTMLImageElement).style.display = "none" }} />
+        <ProductMedia src={p.image} alt={p.name}
+          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          emojiClassName="text-5xl transition-transform duration-300 group-hover:scale-105" />
 
         {/* Official overlay ring */}
         {isOfficial && <div className="absolute inset-0 ring-2 ring-inset ring-blue-400/20 rounded-2xl pointer-events-none" aria-hidden />}
@@ -848,8 +879,8 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
       <div className="flex-1 overflow-y-auto">
         {/* Hero image */}
         <div className="relative aspect-[4/3] w-full bg-secondary/30 overflow-hidden">
-          <img src={p.image} alt={p.name} className="h-full w-full object-cover" loading="eager" decoding="async"
-            onError={e => { (e.target as HTMLImageElement).style.opacity = "0" }} />
+          <ProductMedia src={p.image} alt={p.name} eager
+            className="h-full w-full object-cover" emojiClassName="text-7xl" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
           {/* Top badges */}
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
@@ -1226,6 +1257,9 @@ function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, o
     ship_city: "", ship_address: "", ship_postal: "",
   })
   const [touched, setTouched] = useState(false)
+  // null until resolved in an effect; only an explicit `false` reveals the
+  // card rail, so the Pi surface never shows it even for a frame.
+  const piMode = usePiMode()
   const set = (k: keyof CheckoutData) => (e: React.ChangeEvent<HTMLInputElement>) => setCo(c => ({ ...c, [k]: e.target.value }))
   const total = +(unitPrice * qty).toFixed(4)
   const valid = co.recipient_name.trim() && co.recipient_phone.trim() && co.ship_country.trim() && co.ship_city.trim() && co.ship_address.trim()
@@ -1295,10 +1329,17 @@ function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, o
           className="btn-primary w-full rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50">
           {paying ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</> : isHighValue ? <><Lock className="h-4 w-4" />Verify &amp; Pay {fmtPi(total)}</> : <><ShoppingCart className="h-4 w-4" />Place Order · Pay {fmtPi(total)}</>}
         </button>
-        <button onClick={() => submit("card")} disabled={paying}
-          className="w-full rounded-2xl border border-border bg-card py-2.5 text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-          <CreditCard className="h-4 w-4" />Pay with Card
-        </button>
+        {/* Card checkout is a public-web affordance only. On the Pi surface
+            the listing rules require every transaction to settle in Pi, so
+            this button is absent there — hidden pre-paint by `pi-only-hide`
+            and dropped from the tree by the `piMode === false` guard. The
+            route handler refuses the call as well, independently. */}
+        {piMode === false && (
+          <button onClick={() => submit("card")} disabled={paying}
+            className="pi-only-hide w-full rounded-2xl border border-border bg-card py-2.5 text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-50">
+            <CreditCard className="h-4 w-4" />Pay with Card
+          </button>
+        )}
       </div>
     </div>
   )
@@ -3781,6 +3822,9 @@ function BusinessTab() {
 // ═══════════════════════════════════════════════════════════════════════════════
 function ProfileTab() {
   const { user: profileUser, loading: profileLoading, updateProfile } = useUserAuth()
+  // Decides which sign-in path the guest card offers: email on the public
+  // web, Pi-only on the Pi surface. See lib/pi-mode.ts.
+  const piMode = usePiMode()
   const { data: subData } = useSubscription(profileUser?.id || "")
   const sub = subData?.subscription
   const [orderCount, setOrderCount] = useState<number | null>(null)
@@ -4167,18 +4211,31 @@ function ProfileTab() {
             <p className="font-black text-base">You're browsing as a guest</p>
             <p className="text-[12px] text-muted-foreground mt-1">Sign in to unlock orders, saved items, and your wallet</p>
           </div>
-          <div className="flex w-full gap-2">
-            <Link href="/login" className="flex-1">
-              <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border py-2.5 text-[12px] font-bold active:scale-95">
-                <LogIn className="h-3.5 w-3.5" />Sign In
-              </button>
-            </Link>
-            <Link href="/register" className="flex-1">
-              <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95">
-                <UserPlus className="h-3.5 w-3.5" />Create Account
-              </button>
-            </Link>
-          </div>
+          {/* Email sign-in is a public-web path only: a listed Pi app must use
+              Pi Authentication and nothing else. On the Pi surface we point the
+              Pioneer at Pi sign-in instead of showing a dead panel — and the
+              /login and /register routes themselves redirect there (middleware.ts). */}
+          {piMode === false ? (
+            <div className="pi-only-hide flex w-full gap-2">
+              <Link href="/login" className="flex-1">
+                <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border py-2.5 text-[12px] font-bold active:scale-95">
+                  <LogIn className="h-3.5 w-3.5" />Sign In
+                </button>
+              </Link>
+              <Link href="/register" className="flex-1">
+                <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95">
+                  <UserPlus className="h-3.5 w-3.5" />Create Account
+                </button>
+              </Link>
+            </div>
+          ) : piMode === true ? (
+            <button
+              onClick={() => window.location.reload()}
+              className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95"
+            >
+              <LogIn className="h-3.5 w-3.5" />Sign in with Pi
+            </button>
+          ) : null}
         </div>
       )}
 

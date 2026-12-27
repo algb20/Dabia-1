@@ -10,12 +10,16 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { useEffect, useState } from "react"
 import { BadgeCheck } from "lucide-react"
+import { usePiMode } from "@/components/pi-mode"
 
 export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
   // يُركّب بعد الترطيب فقط — يمنع أي اختلاف بين الخادم والعميل
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
-  if (!mounted || hidden) return null
+  // على سطح Pi لا يظهر هذا الجسر إطلاقاً: مسار /discover نفسه مُحوَّل هناك
+  // (middleware.ts)، فزرٌّ يقود إلى تحويل ليس ميزة بل عنصر واجهة معطّل.
+  const piMode = usePiMode()
+  if (!mounted || hidden || piMode !== false) return null
 
   return (
     <a

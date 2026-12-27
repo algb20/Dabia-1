@@ -1,12 +1,12 @@
 {
-  "name": "Dabia — Smart Commerce on Pi Network",
+  "name": "Dabia — Smart Social Commerce",
   "short_name": "Dabia",
-  "description": "Social commerce and price discovery on Pi Network",
+  "description": "Shop and sell in a short-video feed: discover products, compare prices across stores, and pay in Pi.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0a0a0a",
-  "theme_color": "#f59e0b",
+  "theme_color": "#d3ad57",
   "icons": [
     { "src": "/icon.svg",            "sizes": "any",     "type": "image/svg+xml", "purpose": "any maskable" },
     { "src": "/apple-icon.png",      "sizes": "180x180", "type": "image/png" },

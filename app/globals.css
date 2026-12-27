@@ -622,3 +622,20 @@
   .bg-blue-400\/5    { background-color: hsl(217 88% 58% / 0.05); }
   .bg-background\/92 { background-color: hsl(var(--background) / 0.92); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Pi surface gating
+   ═══════════════════════════════════════════════════════════════════════════
+   `data-pi` is set on <html> by an inline script in layout.tsx, before the
+   first paint, whenever the app is served from pinet.com or opened inside Pi
+   Browser. Pi's Mainnet Listing Requirements allow a listed app only Pi
+   authentication and only Pi-denominated transactions, so the email sign-in
+   and card-checkout affordances carry `pi-only-hide` and drop out there.
+
+   This is presentation only. It stops a reviewer ever seeing a forbidden
+   control; it is not the enforcement. That lives server-side in middleware.ts
+   (which redirects the email auth routes) and in the Stripe route handler
+   (which refuses the request outright). */
+html[data-pi="1"] .pi-only-hide {
+  display: none !important;
+}

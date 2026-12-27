@@ -11,8 +11,11 @@ export const APP_CONFIG = {
   // UPDATE: Set to the name of the chatbot app
   NAME: "Dabia",
 
-  // UPDATE: Set to the description of the chatbot app
-  DESCRIPTION: "A smart portal blending social media and intelligent shopping with an immersive 3D environment",
+  // Kept factual on purpose. Pi's listing review and the hackathon rules both
+  // require the description to match what the app actually does, and naming a
+  // feature the app does not ship is a straightforward way to fail that check.
+  DESCRIPTION:
+    "Shop and sell in a short-video feed: discover products, compare prices across stores, and pay in Pi.",
 } as const;
 
 // عنوان التطبيق العام — مصدر واحد للحقيقة. لتغيير الدومين مستقبلاً غيّر متغيّر
