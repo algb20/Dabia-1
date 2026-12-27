@@ -253,12 +253,26 @@
   display: grid; place-items: center; border: 1px solid var(--line);
 }
 .d-tile-mono {
-  font-family: var(--mono); font-weight: 600; font-size: 13px; letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.82); text-transform: uppercase;
-  position: absolute; top: 12px; left: 13px;
+  font-family: var(--mono); font-weight: 600; font-size: 11px; letter-spacing: 0.14em;
+  color: var(--tile-ink); opacity: 0.55; text-transform: uppercase;
+  position: absolute; top: 11px; left: 12px;
 }
-.d-tile-init { font-size: clamp(30px, 6vw, 52px); font-weight: 800; letter-spacing: -0.04em; color: rgba(255, 255, 255, 0.95); }
-.d-tile-shine { position: absolute; inset: 0; background: radial-gradient(120% 80% at 80% 0%, rgba(255, 255, 255, 0.22), transparent 55%); }
+/* Half the size it was. A letter filling the tile reads as a placeholder;
+   one that is clearly a mark reads as a decision. */
+.d-tile-init {
+  font-size: clamp(20px, 3vw, 30px); font-weight: 750; letter-spacing: -0.03em;
+  color: var(--tile-ink); opacity: 0.82;
+}
+/* A faint rule grid, so the ground is a surface rather than empty colour. */
+.d-tile-grid {
+  position: absolute; inset: 0; opacity: 0.4;
+  background-image:
+    linear-gradient(to right,  var(--tile-ink) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--tile-ink) 1px, transparent 1px);
+  background-size: 28px 28px;
+  -webkit-mask-image: radial-gradient(110% 90% at 30% 10%, #000 0%, transparent 72%);
+          mask-image: radial-gradient(110% 90% at 30% 10%, #000 0%, transparent 72%);
+}
 
 /* Real product photo. Product shots are shot on white, so the tile sits on a
    light plate in both themes and the image is contained rather than cropped —

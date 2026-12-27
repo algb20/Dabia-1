@@ -22,7 +22,19 @@ export function Tile({
   alt?: string;
   className?: string;
 }) {
-  const bg = `linear-gradient(150deg, hsl(${hue} 30% 44%), hsl(${(hue + 22) % 360} 36% 26%))`;
+  // ── لماذا بلاطة مولَّدة لا صورة ────────────────────────────────────────
+  // This index claims to show the original from its official source, so an
+  // approximate photograph is the one illustration it must not use: a stock
+  // shot of some other headphones under "Sony WH-1000XM5" is exactly the
+  // substitution the whole site says it prevents. The manufacturers' own
+  // photography is the only correct image, and it is not ours to serve.
+  //
+  // So the tile is openly a mark, not a picture. It was a saturated gradient
+  // with a letter across most of it, which read as a placeholder nobody had
+  // got round to replacing. It is now pale, set on the page rather than
+  // shouting over it, with the monogram at a size that looks chosen.
+  const bg =
+    `radial-gradient(130% 110% at 22% 0%, hsl(${hue} 32% 97%) 0%, hsl(${hue} 26% 93%) 46%, hsl(${(hue + 16) % 360} 24% 88%) 100%)`;
 
   if (image) {
     return (
@@ -40,8 +52,12 @@ export function Tile({
   }
 
   return (
-    <div className={`d-tile ${className}`} style={{ background: bg }} aria-hidden="true">
-      <span className="d-tile-shine" />
+    <div
+      className={`d-tile ${className}`}
+      style={{ background: bg, ["--tile-ink" as string]: `hsl(${hue} 42% 32%)` }}
+      aria-hidden="true"
+    >
+      <span className="d-tile-grid" />
       {mono ? <span className="d-tile-mono">{mono}</span> : null}
       <span className="d-tile-init">{initial}</span>
     </div>
