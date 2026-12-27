@@ -175,6 +175,63 @@ from public.orders o
 where o.seller_user_id is not null
 group by o.seller_user_id;
 
+-- ─── 6. حدّ المعدّل المشترك ─────────────────────────────────────────────────
+--
+-- An in-process counter passed locally and did nothing in production: Vercel
+-- spread 25 sequential calls across lambda instances and each counted from
+-- zero. This is the count they all share.
+
+create table if not exists public.rate_limits (
+  key       text primary key,
+  count     integer not null default 0,
+  reset_at  timestamptz not null
+);
+
+alter table public.rate_limits enable row level security;  -- server-only
+
+create index if not exists rate_limits_reset_at_idx on public.rate_limits (reset_at);
+
+create or replace function public.dabia_rate_limit(
+  p_key text, p_limit integer, p_window_seconds integer)
+returns table (allowed boolean, retry_after integer)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  r public.rate_limits%rowtype;
+begin
+  -- ON CONFLICT DO UPDATE takes a row lock, so concurrent callers queue
+  -- rather than each reading the same count and writing it back.
+  insert into public.rate_limits as rl (key, count, reset_at)
+  values (p_key, 1, now() + make_interval(secs => p_window_seconds))
+  on conflict (key) do update
+     set count    = case when rl.reset_at <= now() then 1
+                         else rl.count + 1 end,
+         reset_at = case when rl.reset_at <= now()
+                         then now() + make_interval(secs => p_window_seconds)
+                         else rl.reset_at end
+  returning * into r;
+
+  return query
+    select r.count <= p_limit,
+           greatest(1, ceil(extract(epoch from (r.reset_at - now())))::integer);
+end $$;
+
+revoke all on function public.dabia_rate_limit(text, integer, integer) from public, anon, authenticated;
+
+-- Stale keys are never read again; sweep them so the table stays small.
+-- (Call from the daily cron, or leave it — the table is tiny either way.)
+create or replace function public.dabia_sweep_rate_limits()
+returns integer
+language sql
+security definer
+set search_path = public
+as $$
+  with gone as (delete from public.rate_limits where reset_at < now() - interval '1 hour' returning 1)
+  select count(*)::integer from gone;
+$$;
+
 commit;
 
 -- ═══════════════════════════════════════════════════════════════════════════

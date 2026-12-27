@@ -31,7 +31,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piUidFromToken, verifyPaymentForOrder } from "@/lib/dabia/pi-platform"
-import { rateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
+import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 type Caller = { userId: string; piUid: string | null }
@@ -96,11 +96,16 @@ export async function POST(req: NextRequest) {
   // First, before the admin client and before resolveCaller — which calls
   // Pi's /me to check a token. An unauthenticated flood must be cheap to
   // refuse, and must not spend our Pi rate budget.
-  const gate = rateLimit(`orders:ip:${callerKey(req)}`, LIMITS.orderRead.limit, LIMITS.orderRead.windowMs)
+  const gateKey = `orders:ip:${callerKey(req)}`
+  const gate = rateLimit(gateKey, LIMITS.orderRead.limit, LIMITS.orderRead.windowMs)
   if (!gate.ok) return tooMany(gate.retryAfter)
 
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: "Not configured" }, { status: 503 })
+
+  // The count every lambda instance shares. The map above only sees one.
+  const sharedGate = await sharedRateLimit(admin as any, gateKey, LIMITS.orderRead.limit, LIMITS.orderRead.windowMs)
+  if (sharedGate && !sharedGate.ok) return tooMany(sharedGate.retryAfter)
 
   const me = await resolveCaller(req, admin)
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -114,8 +119,11 @@ export async function POST(req: NextRequest) {
   const budget = action === "create" ? LIMITS.orderCreate
     : ["listBuyer", "listSeller", "getById", "getByNumber", "getDispute", "listSellerDisputes"].includes(action)
       ? LIMITS.orderRead : LIMITS.write
-  const verdict = rateLimit(`orders:${action}:${callerKey(req, meId)}`, budget.limit, budget.windowMs)
+  const actionKey = `orders:${action}:${callerKey(req, meId)}`
+  const verdict = rateLimit(actionKey, budget.limit, budget.windowMs)
   if (!verdict.ok) return tooMany(verdict.retryAfter)
+  const sharedAction = await sharedRateLimit(admin as any, actionKey, budget.limit, budget.windowMs)
+  if (sharedAction && !sharedAction.ok) return tooMany(sharedAction.retryAfter)
 
   switch (action) {
     // ── إنشاء طلب — بعد دفع حقيقي مُتحقَّق منه فقط ───────────────────────────

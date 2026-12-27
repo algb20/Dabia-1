@@ -4,7 +4,7 @@ import {
   piUidFromToken, getPiPayment, approvePiPayment, completePiPayment,
   piConfigured, AMOUNT_EPSILON, type PiPayment,
 } from "@/lib/dabia/pi-platform"
-import { rateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
+import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pi Network Payment Server Approval — الموافقة الفعلية من جهة الخادم
@@ -69,9 +69,14 @@ export async function POST(req: NextRequest) {
     // would spend our Pi rate budget and take checkout down for everyone
     // long before any 401 was returned. Keyed on the address because at this
     // point there is no identity to key on.
-    const verdict = rateLimit(
-      `payments:${callerKey(req)}`, LIMITS.payment.limit, LIMITS.payment.windowMs)
+    const rlKey = `payments:${callerKey(req)}`
+    const verdict = rateLimit(rlKey, LIMITS.payment.limit, LIMITS.payment.windowMs)
     if (!verdict.ok) return tooMany(verdict.retryAfter)
+    // The local map only sees this instance. This is the count every
+    // instance shares, and the one that actually holds on Vercel.
+    const shared = await sharedRateLimit(
+      getAdminClient() as any, rlKey, LIMITS.payment.limit, LIMITS.payment.windowMs)
+    if (shared && !shared.ok) return tooMany(shared.retryAfter)
 
     // A listed Pi app settles in Pi, so this route is the only payment rail
     // that matters on the Pi surface. It must never approve blindly.

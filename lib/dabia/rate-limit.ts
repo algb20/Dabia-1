@@ -12,14 +12,29 @@
 //     rate-limits us in turn and takes down checkout for everyone.
 //   • any authenticated route — walk the id space of orders and disputes.
 //
-// ── حدود ذاكرة العملية ──────────────────────────────────────────────────────
-// This counts in the process, not in a shared store, so on a platform that
-// runs several lambdas the real ceiling is the limit times the number of warm
-// instances. That is a weaker guarantee than Redis would give and it is
-// stated plainly rather than implied: it turns a thousand-a-second script
-// into a handful a second, which is the difference that matters for scripted
-// abuse. The correctness guards — the payment check, the unique index on
-// pi_payment_id, the compare-and-set on escrow — do not depend on it.
+// ── طبقتان، لأن طبقة واحدة لم تكن تكفي ──────────────────────────────────────
+// This started as an in-process counter. It passed locally — 20 requests
+// through, the 21st refused — and then did nothing at all in production: 25
+// calls in a row all got through, because Vercel spread them across lambda
+// instances and each one counted from zero. A limiter that works on one
+// machine and not on the platform it ships to is not a limiter.
+//
+// So there are two now:
+//
+//   1. المحلّي — an in-process map. Free, instant, and catches a tight loop
+//      that happens to land on one warm instance.
+//   2. المشترك — a Postgres counter (dabia_rate_limit in
+//      db/trust-and-escrow.sql) incremented under the row lock that
+//      ON CONFLICT DO UPDATE takes, so every instance shares one count.
+//
+// The shared one is the real limit; the local one keeps the obvious abuse
+// from reaching the database at all. If the function is not installed yet,
+// the shared check reports that and the local one still applies — degraded,
+// and said out loud rather than assumed.
+//
+// Neither is load-bearing for correctness: the payment check, the unique
+// index on pi_payment_id and the compare-and-set on escrow do not depend on
+// any of this.
 // ═══════════════════════════════════════════════════════════════════════════
 
 type Bucket = { count: number; resetAt: number }
@@ -66,6 +81,38 @@ export function callerKey(req: Request, identity?: string | null): string {
   const fwd = req.headers.get("x-forwarded-for") ?? ""
   const ip = fwd.split(",")[0]?.trim() || req.headers.get("x-real-ip") || "unknown"
   return `ip:${ip}`
+}
+
+/**
+ * The shared counter. One row per key, incremented inside the row lock that
+ * ON CONFLICT DO UPDATE takes, so instances cannot race past each other the
+ * way the in-process map lets them.
+ *
+ * Returns `null` when the function is not installed or the call fails. The
+ * caller treats that as "unknown, allow" and leans on the local limiter —
+ * refusing real buyers because a migration has not run yet would be a worse
+ * failure than the one this guards against.
+ */
+export async function sharedRateLimit(
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> } | null,
+  key: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateVerdict | null> {
+  if (!admin) return null
+  try {
+    const { data, error } = await admin.rpc("dabia_rate_limit", {
+      p_key: key,
+      p_limit: limit,
+      p_window_seconds: Math.max(1, Math.round(windowMs / 1000)),
+    })
+    if (error || !data) return null
+    const row: any = Array.isArray(data) ? data[0] : data
+    if (!row || typeof row.allowed !== "boolean") return null
+    return row.allowed ? { ok: true } : { ok: false, retryAfter: Number(row.retry_after) || 60 }
+  } catch {
+    return null
+  }
 }
 
 /** Shapes a 429 with the header a well-behaved client will honour. */
