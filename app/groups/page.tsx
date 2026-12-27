@@ -41,7 +41,7 @@ export default function GroupsPage() {
   const myIds = new Set(mine.map(g => String(g.id)))
 
   const handleJoin = async (g: DBGroup) => {
-    if (!user?.id) { router.push("/register"); return }
+    if (!user?.id) { router.push("/login"); return }
     setJoining(String(g.id))
     const res = await joinGroup(g.id!, user.id)
     setJoining(null)

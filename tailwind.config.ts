@@ -35,22 +35,31 @@ const config: Config = {
   				900: '#5a4719',
   				950: '#33270c',
   			},
-  			// Blue read as a foreign accent against verdigris + brass. It is
-  			// remapped to the site's periwinkle (`--pi`), which the site reserves
-  			// for Pi identity — giving the app the same three-colour system:
-  			// verdigris (primary) · brass (seal) · periwinkle (Pi / info).
+  			// Blue read as a foreign accent against verdigris + brass, so it was
+  			// once remapped to a periwinkle that stood for Pi identity. That is
+  			// exactly what Pi's trademark guidance rules out — "please do NOT use
+  			// Pi Network's brand color palettes in building your app's design" —
+  			// and the shade it landed on, #7c68f0, sat a few degrees of hue from
+  			// Pi's own #7d3cff. With 115 `blue-*` utilities across the app, every
+  			// badge, icon and info panel wearing it was quietly dressing Dabia in
+  			// Pi's colours.
+  			//
+  			// It is now a steel azure: cool enough to still read as "information"
+  			// beside brass and verdigris, far enough from violet that nobody
+  			// mistakes it for Pi branding. Changing the scale fixes all 115 call
+  			// sites at once, which is why the remap lives here and not in markup.
   			blue: {
-  				50:  '#f0eefc',
-  				100: '#ece9fb',
-  				200: '#d8d2f7',
-  				300: '#bcb2f2',
-  				400: '#9c8cff',
-  				500: '#7c68f0',
-  				600: '#5b45e0',
-  				700: '#4a37bd',
-  				800: '#3b2c96',
-  				900: '#2f2477',
-  				950: '#191534',
+  				50:  '#eef4f9',
+  				100: '#dbe8f3',
+  				200: '#bcd4e8',
+  				300: '#93b8d8',
+  				400: '#5f97c4',
+  				500: '#3f7cab',
+  				600: '#2f638c',
+  				700: '#284f6f',
+  				800: '#24425b',
+  				900: '#22384d',
+  				950: '#152433',
   			},
   			background: 'hsl(var(--background))',
   			foreground: 'hsl(var(--foreground))',

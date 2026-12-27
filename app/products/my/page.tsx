@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getProductsBySeller, deleteProduct, toggleProductActive, getOrdersBySeller, type DBProduct, type DBOrder } from "@/lib/dabia/db"
-import { X, Plus, Package, Trash2, Star, Archive, Loader2, AlertCircle, Edit3, EyeOff, Eye, ClipboardList, TrendingUp } from "lucide-react"
+import { X, Plus, Package, Trash2, Star, Archive, Loader2, AlertCircle, Edit3, EyeOff, Eye, ClipboardList, TrendingUp, Store } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 export default function MyProductsPage() {
   useDabiaTranslation()
@@ -27,9 +28,12 @@ export default function MyProductsPage() {
   }, [user?.id])
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={Store}
+      title="Your listings"
+      description="Every product you have listed, with its views, stock and sales."
+      points={["Edit a price or pause a listing any time", "See which products get looked at"]}
+    />
   )
 
   const handleDelete = async (id: string) => {

@@ -4,7 +4,8 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getSavedProducts, toggleSaveProduct, type DBProduct } from "@/lib/dabia/db"
-import { X, Loader2, Bookmark, BookmarkX, ChevronRight, Eye } from "lucide-react"
+import { X, Loader2, Bookmark, BookmarkX, ChevronRight, Eye, Heart } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 export default function SavedProductsPage() {
   useDabiaTranslation()
@@ -19,9 +20,12 @@ export default function SavedProductsPage() {
   }, [user?.id])
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={Heart}
+      title="Saved items"
+      description="Keep products you like in one place and come back to them later."
+      points={["Save anything with a tap", "We tell you when a saved item drops in price"]}
+    />
   )
 
   const handleRemove = async (id: string) => {

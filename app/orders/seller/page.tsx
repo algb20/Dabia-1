@@ -4,7 +4,8 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getOrdersBySeller, updateOrderStatus, getDisputesForSeller, resolveDispute, ORDER_STATUS_FLOW, type DBOrder, type DBDispute } from "@/lib/dabia/db"
-import { X, Loader2, Package, Truck, CheckCircle2, Clock, XCircle, ChevronRight, MapPin, AlertTriangle } from "lucide-react"
+import { X, Loader2, Package, Truck, CheckCircle2, Clock, XCircle, ChevronRight, MapPin, AlertTriangle, ClipboardList } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 const STATUS_LABEL: Record<string, string> = {
   pending: "Pending", confirmed: "Confirmed", preparing: "Preparing",
@@ -51,9 +52,12 @@ export default function SellerOrdersPage() {
   const openDisputes = disputes.filter(d => d.status === "open")
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={ClipboardList}
+      title="Orders to fulfil"
+      description="Orders your buyers have placed, waiting for you to ship them."
+      points={["Mark orders shipped and add tracking", "Get paid in Pi once delivery is confirmed"]}
+    />
   )
 
   const advanceStatus = async (order: DBOrder, extra?: { carrier?: string; tracking_number?: string }) => {

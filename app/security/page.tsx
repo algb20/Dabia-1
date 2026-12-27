@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { changePassword, deleteAccount } from "@/lib/dabia/db"
 import { X, Lock, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle, ShieldCheck, LogOut, Trash2 } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 export default function SecurityPage() {
   useDabiaTranslation()
@@ -21,9 +22,12 @@ export default function SecurityPage() {
   const [deleting, setDeleting] = useState(false)
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={ShieldCheck}
+      title="Security"
+      description="Review the devices and sessions that have access to your account."
+      points={["See where your account is signed in", "End a session you do not recognise"]}
+    />
   )
 
   const handleChangePassword = async () => {

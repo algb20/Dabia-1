@@ -61,7 +61,7 @@ export default function GroupDetailPage() {
   }, [group, isActiveMember, loadFeed, loadMembers])
 
   const handleJoin = async () => {
-    if (!user?.id) { router.push("/register"); return }
+    if (!user?.id) { router.push("/login"); return }
     setBusy(true)
     await joinGroup(id, user.id)
     await loadCore()

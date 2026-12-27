@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { listDMThreads, type DBDMThread } from "@/lib/dabia/db"
 import { X, Loader2, MessageCircle, BadgeCheck, Crown } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 function timeAgo(iso?: string | null) {
   if (!iso) return ""
@@ -35,9 +36,12 @@ export default function MessagesPage() {
   }, [user?.id, load])
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={MessageCircle}
+      title="Your messages"
+      description="Talk to sellers before you buy, and to buyers after they order."
+      points={["Ask about size, shipping and condition", "Keep every order conversation in one place"]}
+    />
   )
 
   return (

@@ -21,12 +21,18 @@ export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
   const piMode = usePiMode()
   if (!mounted || hidden || piMode !== false) return null
 
+  // z-30, not z-40. At z-40 this tied with the product sheet and the checkout
+  // overlay, so it painted on top of them — on a product page it sat directly
+  // over "Buy Now with Pi", covering the one button the whole app exists for.
+  // Everything that overlays the page here is z-40 or above and everything
+  // that is page content is z-30 or below; this is page content, so a sheet
+  // now covers it the way it should.
   return (
     <a
       href="/discover"
       aria-label="Dabia Discover — فهرس المنتجات الأصلية ومقارنة الأسعار"
       title="Discover — مقارنة الأسعار من المصادر الرسمية"
-      className="dbf-root group fixed bottom-24 left-4 z-40 flex h-11 items-center rounded-full"
+      className="dbf-root group fixed bottom-24 left-4 z-30 flex h-11 items-center rounded-full"
     >
       {/* حلقات التردّد — زخرفية بحتة */}
       <span aria-hidden className="dbf-ring dbf-ring-1" />

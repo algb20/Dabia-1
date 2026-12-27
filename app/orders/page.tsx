@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getOrdersByBuyer, confirmOrderReceived, openDispute, getDisputeForOrder, type DBOrder, type DBDispute } from "@/lib/dabia/db"
 import { X, Loader2, Package, CheckCircle2, Truck, Clock, MapPin, Copy, ChevronDown, ShieldCheck, AlertTriangle } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 const DISPUTE_REASONS = ["Item not received", "Item not as described", "Damaged / defective", "Wrong item sent", "Other"]
 const DISPUTE_STYLE: Record<string, string> = {
@@ -216,9 +217,12 @@ export default function OrdersPage() {
   const onConfirm = (id: string) => setOrders(prev => prev.map(o => o.id === id ? { ...o, status: "delivered" } : o))
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={Package}
+      title="Your orders"
+      description="Everything you have bought, with its delivery status and dispute options."
+      points={["Follow each order from payment to delivery", "Your Pi stays held until you confirm it arrived"]}
+    />
   )
 
   return (

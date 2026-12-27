@@ -9,11 +9,9 @@ import {
   adminListReports, adminResolveReport, adminListWithdrawals, markWithdrawalPaid,
   type DBUser, type DBReport, type DBWithdrawal
 } from "@/lib/dabia/db"
+import SignedOut from "@/components/signed-out"
 import {
-  X, ShieldCheck, CheckCircle2, XCircle, Loader2,
-  Building, Store, Factory, Handshake, Briefcase, Users,
-  RefreshCw, CheckCheck, AlertCircle, Flag, Trash2
-} from "lucide-react"
+  X, ShieldCheck, CheckCircle2, XCircle, Loader2, Building, Store, Factory, Handshake, Briefcase, Users, RefreshCw, CheckCheck, AlertCircle, Flag, Trash2, ShieldAlert } from "lucide-react"
 
 const ROLE_ICON: Record<string, any> = {
   merchant: Store, company: Building, factory: Factory,
@@ -71,9 +69,11 @@ export default function AdminPage() {
   }
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={ShieldAlert}
+      title="Admin console"
+      description="Restricted area. Sign in with an administrator account to continue."
+    />
   )
   if (!isAdmin) return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background gap-4 px-6 text-center">

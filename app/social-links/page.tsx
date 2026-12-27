@@ -3,7 +3,8 @@ import { useTranslation as useDabiaTranslation } from "@/hooks/use-translation"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
-import { X, Save, Send, Instagram, Twitter, Mail, Loader2, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react"
+import { X, Save, Send, Instagram, Twitter, Mail, Loader2, CheckCircle2, AlertCircle, Eye, EyeOff, Link2 } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 type LinkKey = "telegram" | "instagram" | "x"
 
@@ -29,9 +30,11 @@ export default function SocialLinksPage() {
   }, [user])
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={Link2}
+      title="Your links"
+      description="Add your store, social profiles and contact links to your Dabia profile."
+    />
   )
 
   const safeUrl = (u: string): string => {

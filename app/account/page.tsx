@@ -3,8 +3,9 @@ import { useTranslation as useDabiaTranslation } from "@/hooks/use-translation"
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
-import { X, Clock, CheckCircle2, AlertCircle, Building, Globe2, Loader2 } from "lucide-react"
+import { X, Clock, CheckCircle2, AlertCircle, Building, Globe2, Loader2, UserCircle } from "lucide-react"
 import { getBusinessEmailSignal } from "@/lib/dabia/db"
+import SignedOut from "@/components/signed-out"
 
 export default function AccountVerificationPage() {
   useDabiaTranslation() // يُفعِّل ترجمة هذه الصفحة الفرعية عند فتحها بأي لغة مختارة
@@ -16,9 +17,12 @@ export default function AccountVerificationPage() {
   const [done,      setDone]      = useState(false)
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={UserCircle}
+      title="Your account"
+      description="Your profile, verification status and account settings live here."
+      points={["See how buyers see your profile", "Track your seller rating and badges"]}
+    />
   )
 
   const isVerified = user.status === "active" || user.status === "verified"

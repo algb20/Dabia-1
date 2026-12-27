@@ -619,7 +619,10 @@
   .bg-amber-400\/6   { background-color: hsl(43 82% 54% / 0.06); }
   .bg-emerald-400\/4 { background-color: hsl(142 55% 45% / 0.04); }
   .bg-emerald-400\/8 { background-color: hsl(142 55% 45% / 0.08); }
-  .bg-blue-400\/5    { background-color: hsl(217 88% 58% / 0.05); }
+  /* Matches blue-400 in tailwind.config.ts (#5f97c4). Hand-written fills like
+     this one drift from the scale when the scale is retuned — this one still
+     held the old saturated blue after the palette moved to steel azure. */
+  .bg-blue-400\/5    { background-color: hsl(206 44% 57% / 0.05); }
   .bg-background\/92 { background-color: hsl(var(--background) / 0.92); }
 }
 
@@ -628,14 +631,30 @@
    ═══════════════════════════════════════════════════════════════════════════
    `data-pi` is set on <html> by an inline script in layout.tsx, before the
    first paint, whenever the app is served from pinet.com or opened inside Pi
-   Browser. Pi's Mainnet Listing Requirements allow a listed app only Pi
-   authentication and only Pi-denominated transactions, so the email sign-in
-   and card-checkout affordances carry `pi-only-hide` and drop out there.
+   Browser.
 
-   This is presentation only. It stops a reviewer ever seeing a forbidden
-   control; it is not the enforcement. That lives server-side in middleware.ts
-   (which redirects the email auth routes) and in the Stripe route handler
-   (which refuses the request outright). */
+   It no longer hides email sign-in or card checkout: both mechanisms were
+   deleted outright, since the listing rules forbid them unconditionally and
+   gating by surface would have left the forbidden code in the app. What is
+   left is the general-purpose hook used by the NotOnPi wrapper, applied
+   before first paint so nothing it covers can flash on the Pi surface.
+
+   Presentation only, and never the enforcement — that is middleware.ts and
+   the route handlers. */
 html[data-pi="1"] .pi-only-hide {
+  display: none !important;
+}
+
+/* ── Any sheet is open ──────────────────────────────────────────────────────
+   `data-overlay` is set on <html> while the overlay stack in app/page.tsx is
+   non-empty, i.e. while a product page, checkout or any other sheet is up.
+
+   The floating Discover button is a root-level fixed element, as are the
+   sheets, and it kept winning the hit test against the bottom of a sheet even
+   at a lower z-index — it covered the left third of "Buy Now with Pi", which
+   is the one control the app exists for. Taking it out of the layer race
+   entirely is both the reliable fix and the correct behaviour: a link to an
+   off-platform price comparison does not belong on top of a checkout. */
+html[data-overlay="1"] .dbf-root {
   display: none !important;
 }

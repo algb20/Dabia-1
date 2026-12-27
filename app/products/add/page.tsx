@@ -4,13 +4,10 @@ import { useState, useRef, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { addProduct, updateProduct, getProductById, uploadProductImage, uploadProductVideo, type DBProduct } from "@/lib/dabia/db"
-import {
-  X, Package, Tag, DollarSign, Hash, AlignLeft,
-  CheckCircle2, Loader2, AlertCircle, ImageIcon,
-  Video, Box, Building, Factory, Store, Handshake, Briefcase, Users, Percent, Clock
-} from "lucide-react"
+import { X, Package, Tag, DollarSign, Hash, AlignLeft, CheckCircle2, Loader2, AlertCircle, ImageIcon, Video, Box, Building, Factory, Store, Handshake, Briefcase, Users, Percent, Clock, PackagePlus } from "lucide-react"
 
 import { Suspense } from "react"
+import SignedOut from "@/components/signed-out"
 
 const CATS = ["Electronics","Fashion","Accessories","Home","Health","Sports","Books","Food","Services","Art","Industrial","Other"]
 const EMOJIS = ["📱","💻","👕","👟","🏠","⌚","🎸","📚","🍕","💄","🔧","🎮","💎","🏋️","🌿","🎯","🖼️","🔋","📷","🎁","🏭","📦"]
@@ -89,9 +86,12 @@ function AddProductInner() {
   )
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Register</button>
-    </div>
+    <SignedOut
+      icon={PackagePlus}
+      title="Sell on Dabia"
+      description="List a product in a couple of minutes and reach buyers across Pi Network."
+      points={["Photos, price in Pi, stock and shipping", "No listing fee"]}
+    />
   )
   const cfg = ROLE_CONFIG[user.role ?? ""]
   if (!cfg) return (

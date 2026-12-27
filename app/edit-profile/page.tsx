@@ -35,11 +35,9 @@ async function compressImage(file: File, maxSize = 800): Promise<File> {
     reader.readAsDataURL(file)
   })
 }
-import {
-  X, Loader2, AlertCircle, CheckCircle2,
-  Globe, AlignLeft, Save, ImageIcon, Pin, ExternalLink, Sparkles, MapPin
-} from "lucide-react"
+import { X, Loader2, AlertCircle, CheckCircle2, Globe, AlignLeft, Save, ImageIcon, Pin, ExternalLink, Sparkles, MapPin, UserPen } from "lucide-react"
 import { getIdentityFields } from "@/lib/dabia/identity-fields"
+import SignedOut from "@/components/signed-out"
 
 export default function EditProfilePage() {
   useDabiaTranslation() // يُفعِّل ترجمة هذه الصفحة الفرعية عند فتحها بأي لغة مختارة
@@ -75,9 +73,12 @@ export default function EditProfilePage() {
   const [error,      setError]      = useState("")
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={UserPen}
+      title="Edit your profile"
+      description="Add a photo, a bio and your links so buyers know who they are dealing with."
+      points={["A complete profile sells more", "Takes less than a minute"]}
+    />
   )
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

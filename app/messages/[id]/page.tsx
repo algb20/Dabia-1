@@ -5,7 +5,8 @@ import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getDMMessages, sendDM, markDMRead, listDMThreads, supabase, type DBDMMessage, type DBDMThread } from "@/lib/dabia/db"
-import { X, Loader2, Send, BadgeCheck, Crown } from "lucide-react"
+import { X, Loader2, Send, BadgeCheck, Crown, MessageCircle } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 export default function ConversationPage() {
   useDabiaTranslation()
@@ -104,9 +105,11 @@ export default function ConversationPage() {
   }, [text, user?.id, threadId, sending])
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={MessageCircle}
+      title="This conversation"
+      description="Sign in to read this conversation and reply."
+    />
   )
 
   return (

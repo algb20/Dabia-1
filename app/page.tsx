@@ -160,6 +160,24 @@ function ensureOverlayListener() {
     if (top) top.close()
   })
 }
+// Mirror "is any sheet open?" onto the document so plain CSS can react to it.
+// Driven off overlayStack rather than a boolean because sheets nest — opening
+// checkout over a product page must not clear the flag when checkout closes.
+//
+// This exists because z-index alone did not hold: the Discover button is a
+// root-level fixed element and the product sheet is another, and the button
+// kept winning the hit test over the bottom of the sheet — covering the left
+// third of "Buy Now with Pi". Rather than keep bidding z-indexes up against
+// each other, the button is simply not shown while a sheet is open, which is
+// also the right behaviour: an off-platform price-comparison link has no
+// business sitting on top of a checkout.
+function syncOverlayFlag() {
+  if (typeof document === "undefined") return
+  const root = document.documentElement
+  if (overlayStack.length > 0) root.dataset.overlay = "1"
+  else delete root.dataset.overlay
+}
+
 function useCloseOnBack(onClose: () => void) {
   const ref = useRef(onClose)
   ref.current = onClose
@@ -167,6 +185,7 @@ function useCloseOnBack(onClose: () => void) {
     ensureOverlayListener()
     const entry: OverlayEntry = { id: ++overlaySeq, close: () => ref.current() }
     overlayStack.push(entry)
+    syncOverlayFlag()
     window.history.pushState({ dabiaOverlay: entry.id }, "")
     return () => {
       const idx = overlayStack.indexOf(entry)
@@ -177,6 +196,7 @@ function useCloseOnBack(onClose: () => void) {
         suppressNextPop = true
         window.history.back()
       }
+      syncOverlayFlag()
     }
   }, [])
 }
@@ -896,7 +916,11 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
             {p.trend === "up"  && <span className="flex items-center gap-1 rounded-full bg-emerald-500/90 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur-sm"><TrendingUp className="h-2.5 w-2.5" />Rising</span>}
             {p.trend === "new" && <span className="flex items-center gap-1 rounded-full bg-blue-500/90 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur-sm"><Zap className="h-2.5 w-2.5" />New</span>}
             {p.badge === "bestseller" && <span className="rounded-full bg-amber-500/90 px-2.5 py-1 text-[10px] font-black text-black backdrop-blur-sm">Bestseller</span>}
-            {p.badge === "exclusive" && <span className="rounded-full bg-purple-500/90 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur-sm">Exclusive</span>}
+            {/* Teal, not purple. Pi's trademark guidance asks third-party
+                apps not to build their design on Pi's brand palette, and a
+                saturated violet pill is the most Pi-looking thing a listing
+                card can wear. Teal is the app's own secondary accent. */}
+            {p.badge === "exclusive" && <span className="rounded-full bg-teal-500/90 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur-sm">Exclusive</span>}
             {p.badge === "premium"   && <span className="rounded-full bg-zinc-800/90 border border-amber-400/40 px-2.5 py-1 text-[10px] font-black text-amber-400 backdrop-blur-sm">Premium</span>}
           </div>
           {/* Official / high-value badges */}

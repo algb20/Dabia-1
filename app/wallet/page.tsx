@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { getWalletBalance, getWalletTransactions, addWalletTransaction, requestWithdrawal, listWithdrawals, type DBWalletTransaction, type DBWithdrawal } from "@/lib/dabia/db"
 import { X, ArrowUpRight, ArrowDownLeft, RefreshCw, Loader2, Wallet, Eye, EyeOff, Banknote } from "lucide-react"
+import SignedOut from "@/components/signed-out"
 
 export default function WalletPage() {
   useDabiaTranslation() // يُفعِّل ترجمة هذه الصفحة الفرعية عند فتحها بأي لغة مختارة
@@ -66,9 +67,12 @@ export default function WalletPage() {
   }
 
   if (!user) return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Sign In</button>
-    </div>
+    <SignedOut
+      icon={Wallet}
+      title="Your Pi balance"
+      description="What you have earned on Dabia, what is held in escrow, and your payout history."
+      points={["Earnings released when buyers confirm delivery", "Every movement itemised in Pi"]}
+    />
   )
 
   return (
