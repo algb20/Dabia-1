@@ -25,7 +25,7 @@ import {
   BookmarkPlus, Tag, ChevronRight, Lock, Plus, Truck,
   Lightbulb, Send, UserPlus, CheckCheck, Layers, Heart, TrendingUp,
   ArrowRight, ShieldCheck, Store, LayoutGrid, Grid3x3, Hexagon,
-  Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, CreditCard, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
+  Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
   MapPin, Navigation, ChevronDown, Palette, Download
 } from "lucide-react"
 
@@ -849,29 +849,11 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
     }
   }, [buyerUser, activeOffer, p])
 
-  // ─── دفع ببطاقة بنكية عبر Stripe — موازٍ للدفع بـ Pi وليس بديلاً لشرائها ───
-  const [payingCard, setPayingCard] = useState(false)
-  const handleBuyWithCard = useCallback(async () => {
-    if (!buyerUser) { setPaymentError("Please sign in to buy"); return }
-    setPayingCard(true); setPaymentError("")
-    try {
-      const res = await fetch("/api/dabia/stripe-checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: activeOffer.price, productName: p.name, currency: "usd" }),
-      })
-      const data = await res.json()
-      if (data.ok && data.checkoutUrl) {
-        window.location.href = data.checkoutUrl
-      } else {
-        setPaymentError(data.error || "Card payments are not enabled yet")
-      }
-    } catch {
-      setPaymentError("Could not start card checkout. Please try Pi instead.")
-    } finally {
-      setPayingCard(false)
-    }
-  }, [buyerUser, activeOffer, p])
+  // Card checkout was removed, not hidden. Pi's Mainnet Listing Requirements
+  // state that "All transactions must be conducted in Pi, with no support for
+  // non-Pi Tokens or fiat currencies" — an unconditional rule, so a fiat rail
+  // that merely sits behind a surface check is still a fiat rail in the
+  // codebase. Dabia settles in Pi, everywhere.
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background animate-slide-up overflow-hidden">
@@ -1246,11 +1228,10 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
       {/* نافذة إتمام الطلب — كمية + بيانات شحن + ملخص + دفع */}
       {showCheckout && buyerUser && (
         <CheckoutSheet
-          product={p} unitPrice={activeOffer.price} user={buyerUser} paying={paying || payingCard} error={paymentError}
+          product={p} unitPrice={activeOffer.price} user={buyerUser} paying={paying} error={paymentError}
           isHighValue={isHighValue}
           onClose={() => setShowCheckout(false)}
           onPayPi={(co) => { setPendingCheckout(co); if (isHighValue) setShowSecurity(true); else handleBuyWithPi(co) }}
-          onPayCard={handleBuyWithCard}
         />
       )}
 
@@ -1268,9 +1249,9 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
 })
 
 // ── نافذة إتمام الطلب الاحترافية ─────────────────────────────────────────────
-function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, onClose, onPayPi, onPayCard }: {
+function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, onClose, onPayPi }: {
   product: Product; unitPrice: number; user: DBUser; paying: boolean; error: string; isHighValue: boolean
-  onClose: () => void; onPayPi: (co: CheckoutData) => void; onPayCard: () => void
+  onClose: () => void; onPayPi: (co: CheckoutData) => void
 }) {
   useCloseOnBack(onClose)
   const maxStock = (product as any).stock ?? 99
@@ -1283,19 +1264,14 @@ function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, o
     ship_city: "", ship_address: "", ship_postal: "",
   })
   const [touched, setTouched] = useState(false)
-  // null until resolved in an effect; only an explicit `false` reveals the
-  // card rail, so the Pi surface never shows it even for a frame.
-  const piMode = usePiMode()
   const set = (k: keyof CheckoutData) => (e: React.ChangeEvent<HTMLInputElement>) => setCo(c => ({ ...c, [k]: e.target.value }))
   const total = +(unitPrice * qty).toFixed(4)
   const valid = co.recipient_name.trim() && co.recipient_phone.trim() && co.ship_country.trim() && co.ship_city.trim() && co.ship_address.trim()
 
-  const submit = (method: "pi" | "card") => {
+  const submit = () => {
     setTouched(true)
     if (!valid) return
-    const data = { ...co, quantity: qty }
-    if (method === "pi") onPayPi(data)
-    else onPayCard()
+    onPayPi({ ...co, quantity: qty })
   }
 
   return (
@@ -1351,21 +1327,10 @@ function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, o
 
         {error && <p className="rounded-lg bg-red-400/10 px-3 py-2 text-[11px] text-red-400">{error}</p>}
 
-        <button onClick={() => submit("pi")} disabled={paying}
+        <button onClick={submit} disabled={paying}
           className="btn-primary w-full rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50">
           {paying ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</> : isHighValue ? <><Lock className="h-4 w-4" />Verify &amp; Pay {fmtPi(total)}</> : <><ShoppingCart className="h-4 w-4" />Place Order · Pay {fmtPi(total)}</>}
         </button>
-        {/* Card checkout is a public-web affordance only. On the Pi surface
-            the listing rules require every transaction to settle in Pi, so
-            this button is absent there — hidden pre-paint by `pi-only-hide`
-            and dropped from the tree by the `piMode === false` guard. The
-            route handler refuses the call as well, independently. */}
-        {piMode === false && (
-          <button onClick={() => submit("card")} disabled={paying}
-            className="pi-only-hide w-full rounded-2xl border border-border bg-card py-2.5 text-[13px] font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-            <CreditCard className="h-4 w-4" />Pay with Card
-          </button>
-        )}
       </div>
     </div>
   )
@@ -4237,31 +4202,21 @@ function ProfileTab() {
             <p className="font-black text-base">You're browsing as a guest</p>
             <p className="text-[12px] text-muted-foreground mt-1">Sign in to unlock orders, saved items, and your wallet</p>
           </div>
-          {/* Email sign-in is a public-web path only: a listed Pi app must use
-              Pi Authentication and nothing else. On the Pi surface we point the
-              Pioneer at Pi sign-in instead of showing a dead panel — and the
-              /login and /register routes themselves redirect there (middleware.ts). */}
-          {piMode === false ? (
-            <div className="pi-only-hide flex w-full gap-2">
-              <Link href="/login" className="flex-1">
-                <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border py-2.5 text-[12px] font-bold active:scale-95">
-                  <LogIn className="h-3.5 w-3.5" />Sign In
-                </button>
-              </Link>
-              <Link href="/register" className="flex-1">
-                <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95">
-                  <UserPlus className="h-3.5 w-3.5" />Create Account
-                </button>
-              </Link>
-            </div>
-          ) : piMode === true ? (
-            <button
-              onClick={() => window.location.reload()}
-              className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95"
-            >
-              <LogIn className="h-3.5 w-3.5" />Sign in with Pi
-            </button>
-          ) : null}
+          {/* Both routes authenticate through Pi and nothing else now, so
+              there is no longer a surface to branch on — the same two buttons
+              are correct everywhere. */}
+          <div className="flex w-full gap-2">
+            <Link href="/login" className="flex-1">
+              <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-border py-2.5 text-[12px] font-bold active:scale-95">
+                <LogIn className="h-3.5 w-3.5" />Sign In
+              </button>
+            </Link>
+            <Link href="/register" className="flex-1">
+              <button className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95">
+                <UserPlus className="h-3.5 w-3.5" />Create Account
+              </button>
+            </Link>
+          </div>
         </div>
       )}
 
