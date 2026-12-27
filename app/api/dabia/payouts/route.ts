@@ -46,8 +46,13 @@ export const maxDuration = 60
 const WALLET_SEED = process.env.PI_WALLET_PRIVATE_SEED
 const CRON_SECRET = process.env.CRON_SECRET
 
-/** How many payouts one invocation will attempt. Pi serialises them anyway. */
-const BATCH = 5
+/**
+ * How many payouts one invocation will attempt. Pi serialises them anyway,
+ * and on the Hobby plan Vercel allows one cron run a day — so this must
+ * clear a day's sellers in a single pass, not five. Raise the cron to
+ * hourly (and lower this) on Pro, where payouts settle within the hour.
+ */
+const BATCH = 40
 
 /** A payout that has failed this many times stops being retried automatically. */
 const MAX_ATTEMPTS = 5

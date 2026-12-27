@@ -14,7 +14,7 @@
     },
     {
       "path": "/api/dabia/payouts",
-      "schedule": "17 * * * *"
+      "schedule": "17 4 * * *"
     }
   ]
 }
