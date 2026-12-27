@@ -26,7 +26,7 @@ import {
   Lightbulb, Send, UserPlus, CheckCheck, Layers, Heart, TrendingUp,
   ArrowRight, ShieldCheck, Store, LayoutGrid, Grid3x3, Hexagon,
   Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
-  MapPin, Navigation, ChevronDown, Palette, Download, Gavel,
+  MapPin, Navigation, ChevronDown, Palette, Download, Gavel, LayoutList,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -351,6 +351,22 @@ const HIGH_VALUE = 500
 // than showing an empty list that looks like nobody is selling, and nothing
 // is fetched. Flip it to true once the route exists and the SQL has run.
 const LIVE_TRADING_ENABLED = false
+
+// ─── كثافة شبكة المنتجات ────────────────────────────────────────────────────
+// Three densities, each a ladder rather than a fixed number: the column count
+// climbs with the viewport, so the same choice gives 5, 7 and 9 across a row
+// on a wide screen without crushing a phone.
+//
+// Why not 5 on the phone too: at 390px, five columns leave 65px a tile and
+// nine leave 32px. A 32px tile is an icon, not a listing — no name, no price,
+// nothing to decide on. The dense setting therefore starts at 3 on a phone and
+// reaches 9 on a desktop, which is where the stores these numbers come from
+// actually use them.
+const GRID_COLS: Record<2 | 3 | 5, string> = {
+  2: "grid-cols-2 gap-3  sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5",
+  3: "grid-cols-3 gap-2  sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7",
+  5: "grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-9",
+}
 
 // Panel shown in place of a feature that is built but switched off. Says so
 // outright: an empty list reads as "nobody is selling here", which is a worse
@@ -2912,7 +2928,9 @@ function HomeTab() {
   const [sort, setSort]         = useState<SortKey>("smart")
   // Two columns by default: at phone widths three cards leave each one too
   // narrow for the image, name and price to breathe. The 3-col toggle stays.
-  const [cols, setCols]         = useState<2 | 3>(2)
+  // كثافة الشبكة. القيمة هي عدد الأعمدة على الهاتف؛ الشاشات الأعرض تزيد
+  // تلقائياً عبر GRID_COLS أدناه.
+  const [cols, setCols]         = useState<2 | 3 | 5>(2)
   const [selected, setSelected] = useState<Product | null>(null)
   const [showNearPicker, setShowNearPicker] = useState(false)
   const { data, isLoading }     = useTrends(category, sort)
@@ -3091,20 +3109,26 @@ function HomeTab() {
 
       {/* Controls row */}
       <div className="flex items-center gap-2">
-        <div className="flex flex-1 rounded-xl border border-border bg-secondary/30 p-0.5 gap-0.5">
+        {/* Stops filling the row once there is room to spare: four tabs spread
+            across 1280px read as four separate controls, not one switch. */}
+        <div className="flex flex-1 lg:flex-none rounded-xl border border-border bg-secondary/30 p-0.5 gap-0.5">
           {sortOptions.map(s => (
             <button key={s.key} onClick={() => setSort(s.key)}
-              className={`flex-1 rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition-all ${sort === s.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}>
+              className={`flex-1 lg:flex-none lg:px-5 rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition-all ${sort === s.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground"}`}>
               {s.label}
             </button>
           ))}
         </div>
+        <div className="hidden lg:block flex-1" />
         <div className="flex rounded-xl border border-border overflow-hidden shrink-0">
           <button onClick={() => setCols(2)} className={`flex h-8 w-8 items-center justify-center transition-colors ${cols === 2 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="2 columns">
             <LayoutGrid className="h-3.5 w-3.5" />
           </button>
           <button onClick={() => setCols(3)} className={`flex h-8 w-8 items-center justify-center border-l border-border transition-colors ${cols === 3 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="3 columns">
             <Grid3x3 className="h-3.5 w-3.5" />
+          </button>
+          <button onClick={() => setCols(5)} className={`flex h-8 w-8 items-center justify-center border-l border-border transition-colors ${cols === 5 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="Dense grid">
+            <LayoutList className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -3116,10 +3140,10 @@ function HomeTab() {
         {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{fmtNum(data.totalEvaluated)} products</span>}
       </div>
 
-      {/* Product grid — 3 to 9 cards, gap tighter on 3-col */}
-      <div className={`grid ${cols === 3 ? "grid-cols-3 gap-2" : "grid-cols-2 gap-3"}`}>
+      {/* Product grid — الكثافة تتبع الشاشة، لا رقماً ثابتاً. انظر GRID_COLS. */}
+      <div className={`grid ${GRID_COLS[cols]}`}>
         {isLoading
-          ? Array.from({ length: cols === 3 ? 9 : 6 }).map((_, i) => <SkeletonCard key={i} />)
+          ? Array.from({ length: cols === 2 ? 6 : cols === 3 ? 9 : 15 }).map((_, i) => <SkeletonCard key={i} />)
           : data?.ranked.map(p => <ProductCard key={p.id} product={p} onOpen={setSelected} currentUser={homeUser} />)
         }
       </div>
@@ -4550,7 +4574,12 @@ export default function DabiaApp() {
   const effectiveTab: Tab = tab === "business" && !isBusinessAccount ? "home" : tab
 
   return (
-    <div id="dabia-app-root" className={`flex flex-col bg-background text-foreground font-sans sm:max-w-xl sm:mx-auto sm:border-x sm:border-border ${effectiveTab === "social" ? "h-dvh overflow-hidden" : "min-h-dvh"}`}>
+    // The shell was a phone frame at every size: sm:max-w-xl capped it at
+    // 576px, so on a 1680px monitor the storefront was a narrow strip and a
+    // nine-column grid gave 55px a tile. The frame is right for the Pi
+    // Browser and stays up to lg; beyond that it opens out, which is the
+    // only way the dense grid can actually show nine listings across.
+    <div id="dabia-app-root" className={`flex flex-col bg-background text-foreground font-sans sm:max-w-xl lg:max-w-5xl xl:max-w-7xl sm:mx-auto sm:border-x sm:border-border ${effectiveTab === "social" ? "h-dvh overflow-hidden" : "min-h-dvh"}`}>
       {/* Header */}
       <header className="header-bar sticky top-0 z-30 flex items-center gap-2 px-4 py-3 pt-safe shrink-0">
         <div className="flex items-center gap-2">

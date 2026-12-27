@@ -57,9 +57,15 @@ export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
       href="/discover"
       aria-label="Dabia Discover — فهرس المنتجات الأصلية ومقارنة الأسعار"
       title="Discover — مقارنة الأسعار من المصادر الرسمية"
-      className={`dbf-root group fixed bottom-24 left-4 z-30 flex h-11 items-center rounded-full transition-all duration-300 ${
+      className={`dbf-root group fixed bottom-24 z-30 flex h-11 items-center rounded-full transition-all duration-300 ${
         retracted ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100"
       }`}
+      // Tracks the app shell instead of the window. The shell centres and
+      // caps at max-w-7xl (80rem), so on a wide monitor a pill pinned to
+      // left-4 floated in the empty margin, visibly detached from the app it
+      // belongs to. max() keeps it 1rem from the window edge while the shell
+      // still fills it.
+      style={{ left: "max(1rem, calc(50vw - 40rem + 1rem))" }}
       aria-hidden={retracted}
       tabIndex={retracted ? -1 : undefined}
     >
