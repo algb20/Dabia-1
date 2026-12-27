@@ -239,7 +239,14 @@ function useAlerts(userId?: string) {
     { refreshInterval: 60000, revalidateOnFocus: false }
   )
 }
-function useSubscription(userId: string) { return useSWR<{ subscription: Subscription | null }>(`/api/dabia/subscriptions?userId=${userId}`, fetcher) }
+// A null SWR key means "do not fetch". Without the guard a signed-out visitor
+// requested `?userId=` on every render and the route answered 400 every time.
+function useSubscription(userId: string) {
+  return useSWR<{ subscription: Subscription | null }>(
+    userId ? `/api/dabia/subscriptions?userId=${encodeURIComponent(userId)}` : null,
+    fetcher,
+  )
+}
 function useRealStats() {
   const [stats, setStats] = useState<RealPlatformStats | null>(null)
   useEffect(() => {
@@ -1395,7 +1402,7 @@ const NotifPanel = memo(function NotifPanel({ notifs, onClose }: { notifs: RealN
     post: <Sparkles className="h-4 w-4 text-blue-400" />,
     price_drop: <Tag className="h-4 w-4 text-emerald-400" />, new_arrival: <Sparkles className="h-4 w-4 text-blue-400" />,
     trending: <TrendingUp className="h-4 w-4 text-amber-400" />,
-    group_invite: <Users className="h-4 w-4 text-purple-400" />, auction: <Radio className="h-4 w-4 text-amber-400" />,
+    group_invite: <Users className="h-4 w-4 text-teal-400" />, auction: <Radio className="h-4 w-4 text-amber-400" />,
   }
   const Row = ({ n }: { n: RealNotif }) => (
     <div className={`flex items-start gap-3 border-b border-border px-4 py-3.5 ${!n.read ? "bg-secondary/30" : ""}`}>
@@ -2406,7 +2413,7 @@ function TikTokPostSlide({ post, currentUser, isFollowed, onToggleFollow, onRefr
   const bg = post.product_snapshot?.image?.startsWith("http") ? post.product_snapshot.image
     : post.type === "announcement" ? null : null
 
-  const typeColor = post.type === "announcement" ? "bg-blue-500" : post.type === "poll" ? "bg-purple-500" : null
+  const typeColor = post.type === "announcement" ? "bg-blue-500" : post.type === "poll" ? "bg-teal-500" : null
 
   return (
     <div className="relative overflow-hidden bg-zinc-950" style={{ height: "100svh", maxHeight: "100%", scrollSnapAlign: "start" }}>
@@ -2632,15 +2639,13 @@ function SocialTab() {
   }, [scope, user?.id])
   useEffect(() => { load() }, [load])
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      const token = data.session?.access_token
-      fetch('/api/dabia/auto-post-trending', {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }).catch(() => {})
-    }).catch(() => {})
-  }, [])
+  // auto-post-trending used to be fired from here, on every mount of the
+  // Social tab. It is a maintenance job: it writes to the feed in bulk with
+  // the service-role key. Firing it from a page mount meant every visitor who
+  // opened Social kicked off a server-side bulk write, and every signed-out
+  // visitor generated a guaranteed-to-fail request (401 once CRON_SECRET is
+  // set). It now runs on a schedule instead — see "crons" in vercel.json,
+  // where Vercel supplies CRON_SECRET as the bearer token the route expects.
 
   const toggleFollow = useCallback(async (authorId: string) => {
     if (!user?.id) return
@@ -3391,7 +3396,7 @@ function SpaceTab() {
       {/* Group shopping — خصم حقيقي يُفعَّل فعلياً عند بلوغ العدد */}
       <section className="space-y-3">
         <p className="text-xs font-bold flex items-center gap-2">
-          <Users className="h-3.5 w-3.5 text-purple-400" />Group Deals
+          <Users className="h-3.5 w-3.5 text-teal-400" />Group Deals
         </p>
         {loading ? <SkeletonCard /> : deals.length === 0 ? (
           <p className="text-[12px] text-muted-foreground text-center py-6">No open group deals right now</p>

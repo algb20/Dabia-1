@@ -19,7 +19,7 @@ const ROLE_THEME: Record<string, { icon: any; accent: string; label: string }> =
   buyer:            { icon: UserCircle2, accent: "from-amber-400/15",  label: "Member" },
   merchant:         { icon: ShoppingBag, accent: "from-amber-400/15",  label: "Store" },
   agent:            { icon: Handshake,   accent: "from-sky-400/15",    label: "Agent" },
-  service_provider: { icon: Briefcase,   accent: "from-violet-400/15", label: "Service Provider" },
+  service_provider: { icon: Briefcase,   accent: "from-teal-400/15",   label: "Service Provider" },
   company:          { icon: Building2,  accent: "from-blue-400/15",   label: "Company" },
   factory:          { icon: Factory,    accent: "from-orange-400/15", label: "Factory" },
   partner:          { icon: Handshake,  accent: "from-emerald-400/15", label: "Partner" },

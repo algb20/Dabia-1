@@ -13,7 +13,7 @@ const STATUS_LABEL: Record<string, string> = {
 }
 const STATUS_COLOR: Record<string, string> = {
   pending: "text-amber-400 bg-amber-400/10", confirmed: "text-blue-400 bg-blue-400/10",
-  preparing: "text-purple-400 bg-purple-400/10", shipped: "text-cyan-400 bg-cyan-400/10",
+  preparing: "text-teal-400 bg-teal-400/10", shipped: "text-cyan-400 bg-cyan-400/10",
   delivered: "text-emerald-400 bg-emerald-400/10", cancelled: "text-red-400 bg-red-400/10",
   refunded: "text-red-400 bg-red-400/10",
 }
