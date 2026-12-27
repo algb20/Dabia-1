@@ -147,10 +147,20 @@ function OrderCard({ order, buyerId, onConfirm }: { order: DBOrder; buyerId: str
             <ShieldCheck className={`h-4 w-4 shrink-0 ${
               order.escrow_status === "released" ? "text-emerald-400" :
               order.escrow_status === "refunded" ? "text-red-400" : "text-amber-400"}`} />
+            {/* Naming the amount is the point. "Payment is held securely"
+                is a slogan; "45π is held" is the thing the buyer wants to
+                know. An order with no escrow state recorded — one placed
+                before escrow existed — says so rather than claiming a hold
+                nobody can honour. */}
             <p className="text-[10px] leading-relaxed text-muted-foreground">
-              {order.escrow_status === "released" ? "Payment released to the seller after your confirmation."
-                : order.escrow_status === "refunded" ? "Payment refunded to you."
-                : "Payment is held securely and released to the seller only after you confirm receipt."}
+              {order.escrow_status === "released"
+                ? <>Released to the seller after you confirmed receipt.</>
+                : order.escrow_status === "refunded"
+                ? <><b className="text-foreground">{order.total_price}π</b> was refunded to you.</>
+                : order.escrow_status === "held"
+                ? <><b className="text-foreground">{order.total_price}π</b> is held. It reaches the seller only
+                    once you confirm this arrived — and stays held while a dispute is open.</>
+                : <>This order predates escrow, so no hold is recorded against it.</>}
             </p>
           </div>
 

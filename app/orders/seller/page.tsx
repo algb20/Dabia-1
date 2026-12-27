@@ -117,9 +117,17 @@ export default function SellerOrdersPage() {
                   className="rounded-lg bg-blue-500 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Refund buyer</button>
                 <button onClick={() => handleResolve(d, "resolved")} disabled={resolvingId === d.id}
                   className="rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Mark resolved</button>
+                {/* Was "Reject", which closed the dispute. A seller deciding
+                    their own case is not a dispute process, so this now
+                    records the disagreement, keeps the case open and leaves
+                    the payment held until someone impartial settles it. */}
                 <button onClick={() => handleResolve(d, "rejected")} disabled={resolvingId === d.id}
-                  className="rounded-lg border border-border px-3 py-1.5 text-[11px] font-bold text-muted-foreground disabled:opacity-50">Reject</button>
+                  className="rounded-lg border border-border px-3 py-1.5 text-[11px] font-bold text-muted-foreground disabled:opacity-50">I disagree</button>
               </div>
+              <p className="pt-1 text-[10px] leading-relaxed text-muted-foreground">
+                The buyer&apos;s payment stays held while this is open. Refunding returns it to
+                them; disagreeing sends the case for review rather than closing it.
+              </p>
             </div>
           ))}
         </div>

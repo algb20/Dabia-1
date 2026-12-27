@@ -885,19 +885,27 @@ export interface DBDispute {
   status: 'open' | 'resolved' | 'rejected' | 'refunded'
   resolution_note?: string | null; created_at?: string; resolved_at?: string | null
 }
-export async function openDispute(orderId: string, buyerId: string, reason: string, description?: string): Promise<DBDispute | null> {
-  try {
-    const { data, error } = await supabase.rpc('open_dispute', { p_order: Number(orderId), p_buyer: Number(buyerId), p_reason: reason, p_desc: description ?? null })
-    if (error || !data) return null
-    return data as DBDispute
-  } catch { return null }
+// ── النزاعات تمرّ بالخادم، لا بـ RPC يثق بهوية المتصفّح ────────────────────
+// Both of these used to call a SECURITY DEFINER function with the acting
+// user's id taken from the browser. Pi users hold no Supabase session, so
+// auth.uid() is null inside the database and nothing there could tell a real
+// buyer from a claimed one — the id was simply believed. The orders route
+// establishes identity from a verified Pi token or a Supabase JWT, so both
+// now go through it. The buyerId argument is kept for call-site
+// compatibility and deliberately ignored.
+export async function openDispute(orderId: string, _buyerId: string, reason: string, description?: string): Promise<DBDispute | null> {
+  const res = await ordersApi<{ dispute?: DBDispute | null }>('openDispute', { orderId, reason, description })
+  return res?.dispute ?? null
 }
-export async function resolveDispute(disputeId: string, actorId: string, resolution: 'resolved' | 'rejected' | 'refunded', note?: string): Promise<DBDispute | null> {
-  try {
-    const { data, error } = await supabase.rpc('resolve_dispute', { p_dispute: Number(disputeId), p_actor: Number(actorId), p_resolution: resolution, p_note: note ?? null })
-    if (error || !data) return null
-    return data as DBDispute
-  } catch { return null }
+
+/**
+ * The seller's answer to a dispute. 'rejected' no longer closes it: a seller
+ * cannot be the final judge of their own case, so disagreeing marks it
+ * contested, leaves it open and keeps the money held.
+ */
+export async function resolveDispute(disputeId: string, _actorId: string, resolution: 'resolved' | 'rejected' | 'refunded', note?: string): Promise<DBDispute | null> {
+  const res = await ordersApi<{ dispute?: DBDispute | null }>('respondToDispute', { disputeId, outcome: resolution, note })
+  return res?.dispute ?? null
 }
 // قراءة النزاعات عبر مسار الطلبات (order_disputes مُغلق للقراءة أمام العميل —
 // يحوي أسباب النزاع وأطرافه). الملكية (طرف الطلب / البائع) تُفرض على الخادم.

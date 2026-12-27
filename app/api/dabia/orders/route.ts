@@ -324,6 +324,19 @@ export async function POST(req: NextRequest) {
         )
       }
 
+      // A live dispute freezes the money. Nothing stopped a release while one
+      // was open, so a buyer could raise a dispute and the seller still be
+      // paid out — which makes the dispute a form to fill in rather than a
+      // hold on the funds.
+      const { data: liveDispute } = await admin.from("order_disputes")
+        .select("id").eq("order_id", order.id).eq("status", "open").maybeSingle()
+      if (liveDispute) {
+        return NextResponse.json(
+          { error: "This order has an open dispute. The payment stays held until it is settled." },
+          { status: 409 },
+        )
+      }
+
       // Record what the seller is owed BEFORE marking the money released.
       // The reverse order has a window in which escrow reads as released and
       // no row says who should be paid — money owed to nobody on record.
@@ -395,6 +408,102 @@ export async function POST(req: NextRequest) {
       }
       const { data } = await admin.from("order_disputes").select("*").eq("order_id", Number(body.orderId)).maybeSingle()
       return NextResponse.json({ dispute: data ?? null })
+    }
+
+    // ── المشتري يفتح نزاعاً — المشتري صاحب الطلب فقط ──────────────────────
+    //
+    // This ran through an RPC that took the buyer's id from the request body.
+    // Pi users have no Supabase session, so the database had no auth.uid() to
+    // check it against and nothing could tell a real buyer from a claimed
+    // one. Identity is established here, the same way it is for every other
+    // action on an order.
+    case "openDispute": {
+      const { data: order } = await admin.from("orders")
+        .select("id, user_id, seller_user_id, escrow_status, created_at")
+        .eq("id", Number(body.orderId)).maybeSingle()
+      if (!order || String(order.user_id) !== meId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
+      if (order.escrow_status === "refunded") {
+        return NextResponse.json({ error: "This order was already refunded." }, { status: 409 })
+      }
+
+      const reason = String(body.reason ?? "").trim().slice(0, 120)
+      if (!reason) return NextResponse.json({ error: "A reason is required" }, { status: 400 })
+
+      // One open dispute per order; a second would be a second hold on the
+      // same money and a second thread for the seller to answer.
+      const { data: existing } = await admin.from("order_disputes")
+        .select("id, status").eq("order_id", order.id).maybeSingle()
+      if (existing && existing.status === "open") {
+        return NextResponse.json({ dispute: existing, alreadyOpen: true })
+      }
+
+      const { data, error } = await admin.from("order_disputes").insert({
+        order_id:    order.id,
+        buyer_id:    Number(meId),
+        seller_id:   order.seller_user_id,
+        reason,
+        description: String(body.description ?? "").slice(0, 2000) || null,
+        status:      "open",
+      }).select().single()
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+      // Mark the order so the seller's list and the payout queue both see it.
+      await admin.from("orders")
+        .update({ tracking_note: `Dispute opened by buyer: ${reason}`, updated_at: new Date().toISOString() })
+        .eq("id", order.id)
+
+      return NextResponse.json({ dispute: data })
+    }
+
+    // ── البائع يردّ على النزاع — ولا يُغلقه ضدّ المشتري وحده ────────────────
+    //
+    // The seller used to be able to close a dispute about their own order as
+    // "rejected", with the actor id coming from the browser. A seller who is
+    // the sole judge of their own case is not a dispute process, so the two
+    // outcomes that end it are the two they can concede: refund the buyer, or
+    // agree a resolution. Rejecting now marks the dispute contested and
+    // leaves it open, with the money still held, for a person to settle.
+    case "respondToDispute": {
+      const { data: dispute } = await admin.from("order_disputes")
+        .select("id, order_id, seller_id, status").eq("id", Number(body.disputeId)).maybeSingle()
+      if (!dispute || String(dispute.seller_id) !== meId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
+      if (dispute.status !== "open") {
+        return NextResponse.json({ error: "This dispute is already settled." }, { status: 409 })
+      }
+
+      const outcome = String(body.outcome ?? "")
+      if (!["refunded", "resolved", "rejected"].includes(outcome)) {
+        return NextResponse.json({ error: "Unknown outcome" }, { status: 400 })
+      }
+      const note = String(body.note ?? "").slice(0, 1000) || null
+
+      if (outcome === "rejected") {
+        const { data, error } = await admin.from("order_disputes").update({
+          resolution_note: note ? `Seller disagrees: ${note}` : "Seller disagrees — awaiting review",
+        }).eq("id", dispute.id).eq("status", "open").select().single()
+        return error
+          ? NextResponse.json({ error: error.message }, { status: 400 })
+          : NextResponse.json({ dispute: data, contested: true })
+      }
+
+      const { data, error } = await admin.from("order_disputes").update({
+        status: outcome, resolution_note: note, resolved_at: new Date().toISOString(),
+      }).eq("id", dispute.id).eq("status", "open").select().single()
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+      if (outcome === "refunded") {
+        // Money back, and the stock trigger puts the unit back on the shelf.
+        await admin.from("orders").update({
+          status: "cancelled", escrow_status: "refunded",
+          tracking_note: "Refunded after dispute", updated_at: new Date().toISOString(),
+        }).eq("id", dispute.order_id).eq("escrow_status", "held")
+      }
+
+      return NextResponse.json({ dispute: data })
     }
 
     // ── نزاعات البائع — نزاعات متاجره فقط ─────────────────────────────────
