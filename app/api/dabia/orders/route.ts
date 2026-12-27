@@ -49,9 +49,16 @@ async function resolveUserId(req: NextRequest, admin: SupabaseClient): Promise<s
 
 // الحقول التي يُسمح للمشتري بكتابتها عند إنشاء الطلب (قائمة بيضاء صارمة —
 // تمنع حقن escrow_status أو status أو seller_user_id مزيّف عبر الجسم).
+//
+// Deliberately excludes everything that describes *what is being bought* and
+// *for how much*. product_name, product_image, seller_user_id, seller_name,
+// unit_price and total_price used to be copied from the request body, which
+// let a buyer file an order naming one product at another product's price —
+// and let them name any seller. Those six are now read from the products row
+// instead; see the "create" case below. Only the delivery details, the
+// quantity and the Pi transaction reference come from the buyer.
 const CREATE_FIELDS = [
-  "product_id", "product_name", "product_image", "seller_user_id", "seller_name",
-  "quantity", "unit_price", "total_price",
+  "product_id", "quantity",
   "recipient_name", "recipient_phone", "ship_country", "ship_city",
   "ship_address", "ship_postal", "shipping_address", "pi_tx_id",
 ] as const
@@ -72,6 +79,56 @@ export async function POST(req: NextRequest) {
       const src = body?.order ?? {}
       const row: Record<string, any> = { user_id: Number(meId) } // الملكية من الهوية لا من الجسم
       for (const f of CREATE_FIELDS) if (src[f] !== undefined) row[f] = src[f]
+
+      // ── السعر والبائع من القاعدة لا من العميل ──────────────────────────
+      // The buyer controls the request body, so pricing an order from it means
+      // pricing it from the buyer. Read the listing instead: it is the same row
+      // the storefront renders and the same one the payment check in
+      // app/api/dabia/payments/route.ts validates against, so the three agree
+      // by construction rather than by trust.
+      if (row.product_id === undefined || row.product_id === null) {
+        return NextResponse.json({ error: "Missing product_id" }, { status: 400 })
+      }
+
+      const { data: product } = await admin
+        .from("products")
+        .select("id, name, image, price, active, stock, seller_user_id, seller_name")
+        .eq("id", row.product_id)
+        .maybeSingle()
+
+      if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 })
+      if (product.active === false) {
+        return NextResponse.json({ error: "This listing is no longer available" }, { status: 409 })
+      }
+
+      const rawQty = Number(row.quantity ?? 1)
+      const quantity = Number.isFinite(rawQty) && rawQty >= 1 ? Math.floor(rawQty) : 1
+      const unitPrice = Number(product.price)
+      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+        return NextResponse.json({ error: "This listing is not priced" }, { status: 409 })
+      }
+
+      // Stock is tracked but was never checked on order, so a listing with one
+      // unit left could be ordered many times over. Only enforced when the
+      // seller actually tracks stock — a null means "untracked", not "zero".
+      if (product.stock !== null && product.stock !== undefined) {
+        const stock = Number(product.stock)
+        if (Number.isFinite(stock) && stock < quantity) {
+          return NextResponse.json(
+            { error: stock <= 0 ? "This item is out of stock" : `Only ${stock} left in stock` },
+            { status: 409 },
+          )
+        }
+      }
+
+      row.quantity       = quantity
+      row.unit_price     = unitPrice
+      row.total_price    = Number((unitPrice * quantity).toFixed(4))
+      row.product_name   = product.name
+      row.product_image  = product.image
+      row.seller_user_id = product.seller_user_id
+      row.seller_name    = product.seller_name
+
       row.status = "confirmed" // القيمة الأولية يفرضها الخادم دائماً
       const { data, error } = await admin.from("orders").insert(row).select().single()
       if (error) return NextResponse.json({ error: error.message }, { status: 400 })
