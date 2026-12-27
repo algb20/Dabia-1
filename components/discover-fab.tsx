@@ -26,15 +26,22 @@ export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
       href="/discover"
       aria-label="Dabia Discover — فهرس المنتجات الأصلية ومقارنة الأسعار"
       title="Discover — مقارنة الأسعار من المصادر الرسمية"
-      className="dbf-root group fixed bottom-24 left-4 z-40 flex h-12 w-12 items-center justify-center rounded-full"
+      className="dbf-root group fixed bottom-24 left-4 z-40 flex h-11 items-center rounded-full"
     >
       {/* حلقات التردّد — زخرفية بحتة */}
       <span aria-hidden className="dbf-ring dbf-ring-1" />
       <span aria-hidden className="dbf-ring dbf-ring-2" />
 
-      {/* جسم الزر — شارة التوثيق تميّزه عن تبويب Discover داخل التطبيق */}
-      <span className="dbf-core relative flex h-12 w-12 items-center justify-center rounded-full">
-        <BadgeCheck className="h-[19px] w-[19px] text-[hsl(var(--primary))] transition-transform duration-300 group-hover:scale-110" />
+      {/* جسم الزر — بعنوان صريح. الأيقونة وحدها في دائرة كانت تُقرأ كعنصر
+          شارد فوق البطاقات، ولا تُنبئ المستخدم بوجهتها. شارة التوثيق تميّزه
+          عن تبويب Discover داخل التطبيق. */}
+      <span className="dbf-core relative flex h-11 items-center gap-2 rounded-full pl-3 pr-4">
+        <BadgeCheck className="h-[18px] w-[18px] shrink-0 text-[hsl(var(--primary))] transition-transform duration-300 group-hover:scale-110" />
+        {/* Labelled "Compare", not "Discover": the bottom nav already has a
+            Discover tab, and two controls with the same word leading to
+            different places is a navigation defect, not branding. "Compare"
+            also says what the site is for — prices across stores. */}
+        <span className="text-[12px] font-bold tracking-tight text-foreground/90">Compare</span>
       </span>
 
       <style jsx>{`

@@ -243,6 +243,17 @@ const fmtPi  = (n: number) => `${n.toLocaleString()}π`
 const isImageUrl = (src: string | undefined | null): boolean =>
   !!src && (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/") || src.startsWith("data:"))
 
+// A stable hue per product, so a given listing always draws the same plate and
+// the grid stays recognisable between visits. Plain FNV-style string hash.
+function hueFrom(seed: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return Math.abs(h) % 360
+}
+
 function ProductMedia({
   src, alt, className = "", emojiClassName = "text-5xl", eager = false,
 }: {
@@ -257,10 +268,25 @@ function ProductMedia({
       />
     )
   }
+
+  // No photo yet, so draw a plate rather than leave a grey hole. Hue varies per
+  // product for recognisability, but saturation and lightness stay clamped low
+  // so the grid reads as one dark surface instead of a bag of sweets — the
+  // same restraint the Discover site uses for its monogram tiles.
+  const hue = hueFrom(alt || "dabia")
   return (
-    <span role="img" aria-label={alt} className={`flex h-full w-full items-center justify-center select-none ${emojiClassName}`}>
-      {src || "📦"}
-    </span>
+    <div
+      className="relative flex h-full w-full items-center justify-center overflow-hidden select-none"
+      style={{
+        background: `radial-gradient(120% 100% at 30% 0%, hsl(${hue} 24% 22%) 0%, hsl(${(hue + 18) % 360} 22% 13%) 55%, hsl(${(hue + 30) % 360} 20% 9%) 100%)`,
+      }}
+    >
+      {/* Soft key light, so the plate has depth instead of reading as flat fill */}
+      <span aria-hidden className="pointer-events-none absolute -top-1/4 left-1/4 h-2/3 w-2/3 rounded-full bg-white/[0.07] blur-2xl" />
+      <span role="img" aria-label={alt} className={`relative drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)] ${emojiClassName}`}>
+        {src || "📦"}
+      </span>
+    </div>
   )
 }
 const fmtNum = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
@@ -2886,8 +2912,8 @@ function HomeTab() {
             {deals.map(d => (
               <button key={`deal-${d.id}`} onClick={() => setSelected(d)}
                 className="shrink-0 w-32 rounded-2xl border border-emerald-400/20 bg-card p-2 text-left space-y-1.5 active:scale-95 transition-transform">
-                <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-3xl">
-                  {d.image.startsWith("http") ? <img src={d.image} alt="" className="h-full w-full object-cover" /> : d.image}
+                <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary">
+                  <ProductMedia src={d.image} alt={d.name} className="h-full w-full object-cover" emojiClassName="text-3xl" />
                   {d.originalPrice && (
                     <span className="absolute top-1 left-1 rounded-full bg-emerald-500 px-1.5 py-0.5 text-[9px] font-black text-white">
                       -{Math.round((1 - d.price / d.originalPrice) * 100)}%
@@ -2921,8 +2947,8 @@ function HomeTab() {
             {recs.map(r => (
               <button key={`rec-${r.id}`} onClick={() => setSelected(r)}
                 className="shrink-0 w-32 rounded-2xl border border-amber-400/20 bg-card p-2 text-left space-y-1.5 active:scale-95 transition-transform">
-                <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-3xl">
-                  {r.image.startsWith("http") ? <img src={r.image} alt="" className="h-full w-full object-cover" /> : r.image}
+                <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary">
+                  <ProductMedia src={r.image} alt={r.name} className="h-full w-full object-cover" emojiClassName="text-3xl" />
                   {r.sellerAccountType === "official" && <span className="absolute top-1 left-1 rounded-full bg-blue-500 px-1.5 py-0.5 text-[8px] font-black text-white">Official</span>}
                 </div>
                 <p className="text-[11px] font-bold leading-tight line-clamp-2">{r.name}</p>
@@ -2955,8 +2981,8 @@ function HomeTab() {
               {nearbyProducts.map(r => (
                 <button key={`near-${r.id}`} onClick={() => setSelected(r)}
                   className="shrink-0 w-32 rounded-2xl border border-blue-400/20 bg-card p-2 text-left space-y-1.5 active:scale-95 transition-transform">
-                  <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-3xl">
-                    {r.image.startsWith("http") ? <img src={r.image} alt="" className="h-full w-full object-cover" /> : r.image}
+                  <div className="relative h-20 w-full overflow-hidden rounded-xl bg-secondary">
+                    <ProductMedia src={r.image} alt={r.name} className="h-full w-full object-cover" emojiClassName="text-3xl" />
                     {r.sellerCountry && (
                       <span className="absolute bottom-1 right-1 text-sm">{getCountryFlag(r.sellerCountry)}</span>
                     )}
