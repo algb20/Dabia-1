@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
+import {
+  piUidFromToken, getPiPayment, approvePiPayment, completePiPayment,
+  piConfigured, AMOUNT_EPSILON, type PiPayment,
+} from "@/lib/dabia/pi-platform"
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pi Network Payment Server Approval — الموافقة الفعلية من جهة الخادم
@@ -17,60 +21,6 @@ import { getAdminClient } from "@/lib/dabia/db/admin"
 // against the product's price as stored in our own database — the only
 // number in the exchange the buyer cannot edit.
 // ═══════════════════════════════════════════════════════════════════════════
-
-const PI_API_BASE = "https://api.minepi.com/v2"
-const PI_API_KEY  = process.env.PI_API_KEY
-
-/** Floating-point slack, so an exact payment is never rejected for 1e-9. */
-const AMOUNT_EPSILON = 1e-6
-
-type PiPayment = {
-  identifier: string
-  user_uid: string
-  amount: number
-  memo?: string
-  metadata?: Record<string, unknown>
-  status?: {
-    developer_approved?: boolean
-    transaction_verified?: boolean
-    developer_completed?: boolean
-    cancelled?: boolean
-    user_cancelled?: boolean
-  }
-  transaction?: { txid: string; verified: boolean } | null
-}
-
-/**
- * Resolves a Pi access token to its uid. Returns null when the token is not
- * valid. Previously this returned a bare boolean, which meant an authenticated
- * Pioneer could approve a payment belonging to somebody else.
- */
-async function piUidFromToken(piToken: string): Promise<string | null> {
-  try {
-    const res = await fetch(`${PI_API_BASE}/me`, {
-      headers: { Authorization: `Bearer ${piToken}` },
-    })
-    if (!res.ok) return null
-    const me = await res.json()
-    return typeof me?.uid === "string" ? me.uid : null
-  } catch {
-    return null
-  }
-}
-
-/** Reads a payment back from Pi. This is the authoritative copy. */
-async function getPiPayment(paymentId: string): Promise<PiPayment | null> {
-  try {
-    const res = await fetch(`${PI_API_BASE}/payments/${paymentId}`, {
-      headers: { Authorization: `Key ${PI_API_KEY}` },
-      cache: "no-store",
-    })
-    if (!res.ok) return null
-    return (await res.json()) as PiPayment
-  } catch {
-    return null
-  }
-}
 
 /**
  * The price this payment is required to cover, computed from our own data.
@@ -115,7 +65,7 @@ export async function POST(req: NextRequest) {
   try {
     // A listed Pi app settles in Pi, so this route is the only payment rail
     // that matters on the Pi surface. It must never approve blindly.
-    if (!PI_API_KEY) {
+    if (!piConfigured()) {
       // Previously this returned { ok: true, warning: "dev mode" }. On a
       // deployment missing the key, that silently approved and completed every
       // payment without Pi ever seeing it: the order was created, the seller
@@ -206,12 +156,8 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      const res = await fetch(`${PI_API_BASE}/payments/${paymentId}/approve`, {
-        method: "POST",
-        headers: { Authorization: `Key ${PI_API_KEY}` },
-      })
-      const data = await res.json()
-      return NextResponse.json({ ok: res.ok, data }, { status: res.ok ? 200 : 502 })
+      const { ok, data } = await approvePiPayment(paymentId)
+      return NextResponse.json({ ok, data }, { status: ok ? 200 : 502 })
     }
 
     if (action === "complete") {
@@ -225,13 +171,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: false, error: "Payment was not approved" }, { status: 409 })
       }
 
-      const res = await fetch(`${PI_API_BASE}/payments/${paymentId}/complete`, {
-        method: "POST",
-        headers: { Authorization: `Key ${PI_API_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ txid }),
-      })
-      const data = await res.json()
-      return NextResponse.json({ ok: res.ok, data }, { status: res.ok ? 200 : 502 })
+      const { ok, data } = await completePiPayment(paymentId, txid)
+      return NextResponse.json({ ok, data }, { status: ok ? 200 : 502 })
     }
 
     return NextResponse.json({ ok: false, error: "Unknown action" }, { status: 400 })

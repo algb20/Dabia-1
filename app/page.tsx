@@ -836,7 +836,13 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
     setPaying(true); setPaymentError("")
     const total = +(activeOffer.price * co.quantity).toFixed(4)
 
-    const finalize = async (piTxId?: string) => {
+    // ── بعد اكتمال الدفع: إنشاء الطلب ────────────────────────────────────
+    // The server re-derives the price, the seller and the product from its own
+    // tables and verifies the payment against Pi, so the fields below that
+    // describe the purchase are hints for optimistic rendering, not inputs it
+    // trusts. pi_payment_id is the one that matters: without it the server
+    // refuses to create the order at all.
+    const finalize = async (piPaymentId: string, piTxId?: string) => {
       try {
         const order = await createOrder({
           user_id:        buyerUser.id!,
@@ -855,8 +861,11 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
           ship_address:    co.ship_address,
           ship_postal:     co.ship_postal,
           shipping_address: `${co.recipient_name}, ${co.ship_address}, ${co.ship_city}, ${co.ship_country}${co.ship_postal ? " " + co.ship_postal : ""} — ${co.recipient_phone}`,
+          pi_payment_id:  piPaymentId,
           pi_tx_id:       piTxId,
         })
+        if (!order) throw new Error("The order was not created")
+
         await addWalletTransaction({
           user_id:     buyerUser.id!,
           type:        "payment",
@@ -864,12 +873,24 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
           description: `Purchase: ${p.name}${co.quantity > 1 ? ` ×${co.quantity}` : ""}`,
           pi_tx_id:    piTxId,
           status:      "completed",
-        })
-        if (order) setPlacedOrder(order)
-      } catch { /* الطلب قد يفشل في السجل لكن الدفع تم — لا نوقف تجربة المستخدم */ }
-      setPaying(false)
-      setShowCheckout(false)
-      setDone(true)
+        }).catch(() => {})   // a missing ledger line is cosmetic; the order is not
+
+        setPlacedOrder(order)
+        setShowCheckout(false)
+        setDone(true)
+      } catch (e) {
+        // This used to swallow the error and show the success screen anyway.
+        // The buyer had paid, had no order, and had been told it worked —
+        // the worst of the three possible outcomes. Show what happened and
+        // give them the payment reference to quote.
+        setPaymentError(
+          `Your Pi payment went through, but the order could not be recorded. ` +
+          `Nothing is lost — quote this reference to support: ${piPaymentId}. ` +
+          (e instanceof Error ? e.message : ""),
+        )
+      } finally {
+        setPaying(false)
+      }
     }
 
     const hasPi = typeof window !== "undefined" && !!window.Pi
@@ -914,14 +935,27 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
             } catch {}
           },
           onReadyForServerCompletion: async (paymentId: string, txid: string) => {
+            // The order is only created once Pi agrees the payment is complete.
+            // This used to run finalize() whatever happened here, including
+            // after a completion the server refused.
             try {
-              await fetch("/api/dabia/payments", {
+              const res = await fetch("/api/dabia/payments", {
                 method: "POST",
                 headers: await buildPayHeaders(),
                 body: JSON.stringify({ action: "complete", paymentId, txid }),
               })
-            } catch {}
-            await finalize(txid)
+              const out = await res.json().catch(() => null)
+              if (!res.ok || out?.ok === false) {
+                setPaying(false)
+                setPaymentError(out?.error || "Pi could not confirm this payment. You have not been charged for an order.")
+                return
+              }
+            } catch {
+              setPaying(false)
+              setPaymentError("Lost connection while confirming the payment. Check your orders before paying again.")
+              return
+            }
+            await finalize(paymentId, txid)
           },
           onCancel: () => { setPaying(false); setPaymentError("Payment cancelled") },
           onError:  (err: any) => { setPaying(false); setPaymentError(err?.message || "Payment failed") },

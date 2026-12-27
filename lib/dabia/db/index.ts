@@ -160,6 +160,12 @@ export interface DBOrder {
   status_history?:   OrderStatusEvent[]
   escrow_status?:    'held' | 'released' | 'refunded' // ضمان: محتجز/محرَّر/مسترجَع
   escrow_released_at?: string
+  /**
+   * The Pi payment this order was paid with. The server refuses to create an
+   * order without one, verifies it against Pi, and a unique index stops the
+   * same payment being quoted on a second order.
+   */
+  pi_payment_id?:    string
   pi_tx_id?:         string
   created_at?:       string
   updated_at?:       string

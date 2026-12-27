@@ -11,6 +11,10 @@
     {
       "path": "/api/dabia/auto-post-trending",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/dabia/payouts",
+      "schedule": "17 * * * *"
     }
   ]
 }

@@ -1,0 +1,205 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+-- Dabia — الثقة والضمان بين البائع والمشتري
+--
+-- شغّل هذا الملفّ كاملاً في Supabase → SQL Editor. آمن للتكرار (idempotent):
+-- كل عبارة تتحقّق قبل أن تنشئ، فتشغيله مرّتين لا يضرّ.
+--
+-- ما الذي يفعله، ولماذا:
+--
+--  1. orders.pi_payment_id + فهرس فريد  — دفعة واحدة لطلب واحد. بدونه يمكن
+--     اقتباس نفس الدفعة المكتملة في طلب بعد طلب، وكل واحد بضاعة مجّانية.
+--     الفهرس هو الضمانة الفعلية عند تسابق طلبين؛ الفحص في الكود رسالة خطأ.
+--
+--  2. seller_payouts  — سجلّ ما يُستحقّ للبائع. تحرير الضمان يكتب صفّاً هنا
+--     أولاً ثم يُحرِّر، فلا توجد لحظة يقرأ فيها الضمان "محرَّر" ولا سجلّ
+--     يقول لمن يُدفع.
+--
+--  3. orders_decrement_stock  — خصم المخزون ذرّياً داخل معاملة الإدراج.
+--     الخصم في كود التطبيق يخسر أحد طلبين متسابقين على آخر قطعة.
+--
+--  4. مؤشّرات ثقة محسوبة من الواقع لا من ادّعاء البائع.
+--
+-- ملاحظة: لم أتمكّن من قراءة قاعدتك (صلاحيات MCP مرفوضة)، لذا كُتب كل شيء
+-- ليعمل سواء أكانت البنية موجودة جزئياً أم لا.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+begin;
+
+-- ─── 1. ربط الدفعة بالطلب ──────────────────────────────────────────────────
+
+alter table public.orders
+  add column if not exists pi_payment_id text;
+
+-- Partial: historical rows have no payment id and must not collide with
+-- each other. Only real payment identifiers are constrained.
+create unique index if not exists orders_pi_payment_id_key
+  on public.orders (pi_payment_id)
+  where pi_payment_id is not null;
+
+alter table public.orders
+  add column if not exists escrow_status text default 'held';
+
+alter table public.orders
+  add column if not exists escrow_released_at timestamptz;
+
+-- Only the three states the code knows how to reason about.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'orders_escrow_status_check'
+  ) then
+    alter table public.orders
+      add constraint orders_escrow_status_check
+      check (escrow_status in ('held', 'released', 'refunded'));
+  end if;
+end $$;
+
+create index if not exists orders_escrow_status_idx
+  on public.orders (escrow_status) where escrow_status = 'held';
+
+
+-- ─── 2. سجلّ مستحقّات البائعين ──────────────────────────────────────────────
+
+create table if not exists public.seller_payouts (
+  id              bigint generated always as identity primary key,
+  order_id        bigint not null references public.orders (id) on delete restrict,
+  seller_user_id  bigint,
+  amount          numeric(20, 7) not null check (amount >= 0),
+  -- pending → sent → settled, or failed. The queue in
+  -- app/api/dabia/payouts/route.ts only ever moves a row forward.
+  status          text not null default 'pending'
+                  check (status in ('pending', 'sent', 'settled', 'failed', 'cancelled')),
+  reason          text not null default 'escrow_release',
+  -- Pi's own identifiers for the App-to-User payment that settles this row.
+  pi_payment_id   text,
+  pi_tx_id        text,
+  failure_reason  text,
+  attempts        integer not null default 0,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  settled_at      timestamptz
+);
+
+-- One payout per order. A repeated confirmReceived must not queue a second.
+create unique index if not exists seller_payouts_order_id_key
+  on public.seller_payouts (order_id);
+
+create index if not exists seller_payouts_pending_idx
+  on public.seller_payouts (created_at) where status = 'pending';
+
+create index if not exists seller_payouts_seller_idx
+  on public.seller_payouts (seller_user_id);
+
+-- Deny-all by design: this table is written and read only by the server
+-- through service_role, which bypasses RLS. Enabling RLS with no policy is
+-- what makes "server-only" true rather than merely intended. Do not add a
+-- policy here — a client that can read it learns every seller's revenue, and
+-- a client that can write it can pay itself.
+alter table public.seller_payouts enable row level security;
+
+
+-- ─── 3. خصم المخزون ذرّياً ──────────────────────────────────────────────────
+
+create or replace function public.orders_decrement_stock()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  -- A null stock means the seller does not track it, which is not the same
+  -- as zero. Only tracked listings are decremented, and never below zero.
+  update public.products
+     set stock = greatest(stock - new.quantity, 0)
+   where id = new.product_id
+     and stock is not null;
+  return new;
+end $$;
+
+drop trigger if exists orders_decrement_stock_trg on public.orders;
+create trigger orders_decrement_stock_trg
+  after insert on public.orders
+  for each row execute function public.orders_decrement_stock();
+
+
+-- ─── 4. إعادة المخزون عند الإلغاء/الاسترداد ────────────────────────────────
+
+create or replace function public.orders_restore_stock()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.escrow_status = 'refunded' and coalesce(old.escrow_status, '') <> 'refunded' then
+    update public.products
+       set stock = stock + new.quantity
+     where id = new.product_id
+       and stock is not null;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists orders_restore_stock_trg on public.orders;
+create trigger orders_restore_stock_trg
+  after update of escrow_status on public.orders
+  for each row execute function public.orders_restore_stock();
+
+
+-- ─── 5. مؤشّرات الثقة — محسوبة لا مُدّعاة ───────────────────────────────────
+--
+-- A trust score a seller can set is not a trust score. This view derives one
+-- from what actually happened: orders that completed, money that was released
+-- rather than refunded, and how long the seller took to ship.
+
+create or replace view public.seller_trust_stats as
+select
+  o.seller_user_id,
+  count(*)                                               as total_orders,
+  count(*) filter (where o.escrow_status = 'released')   as completed_orders,
+  count(*) filter (where o.escrow_status = 'refunded')   as refunded_orders,
+  coalesce(sum(o.total_price) filter (where o.escrow_status = 'released'), 0) as released_volume,
+  -- Share of settled orders that ended with the buyer confirming receipt.
+  -- Null while the seller has no settled order yet: an unproven seller is
+  -- not the same as a bad one, and showing 0% would say the opposite.
+  case
+    when count(*) filter (where o.escrow_status in ('released', 'refunded')) = 0 then null
+    else round(
+      100.0 * count(*) filter (where o.escrow_status = 'released')
+            / count(*) filter (where o.escrow_status in ('released', 'refunded')),
+      1)
+  end                                                    as success_rate,
+  min(o.created_at)                                      as first_sale_at,
+  max(o.created_at)                                      as last_sale_at
+from public.orders o
+where o.seller_user_id is not null
+group by o.seller_user_id;
+
+commit;
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- بعد التشغيل، تحقّق بهذا:
+--
+--   select column_name from information_schema.columns
+--    where table_name = 'orders' and column_name in ('pi_payment_id','escrow_status');
+--   -- متوقّع: صفّان
+--
+--   select count(*) from public.seller_payouts;   -- متوقّع: 0
+--
+--   select tgname from pg_trigger where tgrelid = 'public.orders'::regclass
+--     and tgname like 'orders_%stock%';
+--   -- متوقّع: orders_decrement_stock_trg و orders_restore_stock_trg
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- ملاحظة على تبعية pi-backend
+--
+-- pi-backend@0.1.3 (الوحيد المنشور) يعتمد stellar-sdk@10، الذي يجرّ toml@2
+-- بستّ ثغرات عالية بلا إصلاح. لم أرقِّ السلسلة لأن pi-backend يستعمل
+-- StellarSdk.Server وقد أُزيل في stellar-sdk@11+ — الترقية تكسر الدفع وقت
+-- التشغيل دون أن يظهر ذلك في البناء.
+--
+-- الثغرات كلّها في toml.parse() على مُدخل يتحكّم به المهاجم، ويُستعمل فقط في
+-- StellarTomlResolver الذي يجلب stellar.toml من نطاق خارجي. مسارنا
+-- (createPayment/submitPayment/completePayment) لا يمرّ به إطلاقاً.
+-- ═══════════════════════════════════════════════════════════════════════════

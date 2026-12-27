@@ -1,0 +1,166 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// Seller payouts — تسوية مستحقّات البائعين عبر دفع App-to-User
+//
+// حين يؤكّد المشتري الاستلام، يُكتب صفّ في seller_payouts بحالة pending. هذا
+// المسار هو ما يصرف تلك الصفوف فعلياً.
+//
+// ── لماذا طابور، لا حلقة ────────────────────────────────────────────────────
+// Pi allows the app wallet ONE App-to-User payment in flight at a time:
+// creating a second while the first is unfinished fails with
+// `ongoing_payment_found`, and the docs say to resolve the outstanding one
+// first via getIncompleteServerPayments. Two payouts in parallel also share
+// the wallet's Stellar sequence number, so they can invalidate each other.
+//
+// So this drains strictly one at a time, oldest first, and is safe to call
+// again while a previous call is still working: the claim step moves a row
+// out of `pending` before any network call, so a second invocation finds
+// nothing to do rather than paying twice.
+//
+// ── ما ينقص لتشغيله ─────────────────────────────────────────────────────────
+// A2U needs the app wallet's private seed to sign the blockchain transaction
+// — the REST API cannot do it, only the pi-backend SDK can. Until
+// PI_WALLET_PRIVATE_SEED is set, this route reports what is owed and to whom
+// and changes nothing. It does NOT pretend to pay: a payout that silently
+// no-ops is worse than one that is plainly pending, because the seller
+// believes they were paid.
+// ═══════════════════════════════════════════════════════════════════════════
+import { NextRequest, NextResponse } from "next/server"
+import { getAdminClient } from "@/lib/dabia/db/admin"
+import { piConfigured } from "@/lib/dabia/pi-platform"
+
+export const dynamic = "force-dynamic"
+export const maxDuration = 60
+
+const WALLET_SEED = process.env.PI_WALLET_PRIVATE_SEED
+const CRON_SECRET = process.env.CRON_SECRET
+
+/** How many payouts one invocation will attempt. Pi serialises them anyway. */
+const BATCH = 5
+
+/** A payout that has failed this many times stops being retried automatically. */
+const MAX_ATTEMPTS = 5
+
+function payoutsEnabled(): boolean {
+  return piConfigured() && typeof WALLET_SEED === "string" && WALLET_SEED.startsWith("S")
+}
+
+/**
+ * Only this project's scheduler may drain the queue. Vercel cron requests
+ * carry the deployment's CRON_SECRET; an unauthenticated caller must not be
+ * able to trigger payouts, even though they cannot redirect where the money
+ * goes — forcing retries burns the wallet's sequence numbers.
+ */
+function authorised(req: NextRequest): boolean {
+  if (!CRON_SECRET) return false
+  const header = req.headers.get("Authorization") ?? ""
+  return header === `Bearer ${CRON_SECRET}`
+}
+
+export async function GET(req: NextRequest) {
+  if (!authorised(req)) {
+    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 })
+  }
+
+  const admin = getAdminClient()
+  if (!admin) return NextResponse.json({ ok: false, error: "Not configured" }, { status: 503 })
+
+  const { data: pending, error } = await admin
+    .from("seller_payouts")
+    .select("id, order_id, seller_user_id, amount, attempts")
+    .eq("status", "pending")
+    .lt("attempts", MAX_ATTEMPTS)
+    .order("created_at", { ascending: true })
+    .limit(BATCH)
+
+  if (error) {
+    return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
+  }
+
+  const owed = (pending ?? []).reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
+
+  if (!payoutsEnabled()) {
+    // Report, do not pretend. The queue is intact and nothing is lost; it
+    // drains as soon as the wallet seed is configured.
+    return NextResponse.json({
+      ok: true,
+      drained: 0,
+      queued: pending?.length ?? 0,
+      owed: Number(owed.toFixed(7)),
+      blocked: "PI_WALLET_PRIVATE_SEED is not set, so no App-to-User payment can be signed.",
+    })
+  }
+
+  // ── التصريف: واحدة تلو الأخرى، بمطالبة الصفّ قبل أي اتصال شبكي ──────────
+  const PiNetwork = (await import("pi-backend")).default as any
+  const pi = new PiNetwork(process.env.PI_API_KEY as string, WALLET_SEED as string)
+
+  // An A2U payment left unfinished by an earlier crash blocks every new one.
+  // Resolve it before trying to create another, as the SDK docs require.
+  try {
+    const stuck = await pi.getIncompleteServerPayments()
+    for (const p of stuck ?? []) {
+      if (p?.transaction?.txid) await pi.completePayment(p.identifier, p.transaction.txid)
+      else                      await pi.cancelPayment(p.identifier)
+    }
+  } catch { /* if this fails the create below reports ongoing_payment_found */ }
+
+  const results: Array<{ id: number; ok: boolean; detail: string }> = []
+
+  for (const row of pending ?? []) {
+    // Claim first. A second invocation of this route, or the next cron tick
+    // firing while this one is still running, must not pick the same row up.
+    const { data: claimed } = await admin
+      .from("seller_payouts")
+      .update({ status: "sent", attempts: Number(row.attempts ?? 0) + 1, updated_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("status", "pending")          // compare-and-set: only one claimant wins
+      .select("id")
+      .maybeSingle()
+    if (!claimed) continue
+
+    try {
+      const { data: seller } = await admin
+        .from("users").select("pi_uid").eq("id", row.seller_user_id).maybeSingle()
+      if (!seller?.pi_uid) throw new Error("Seller has no Pi account to pay")
+
+      const paymentId: string = await pi.createPayment({
+        amount:   Number(row.amount),
+        memo:     `Dabia order #${row.order_id}`,
+        metadata: { orderId: row.order_id, payoutId: row.id },
+        uid:      String(seller.pi_uid),
+      })
+      // Store the identifier before submitting. If the process dies between
+      // submit and complete, the sweep above finds it by identifier rather
+      // than paying the seller a second time.
+      await admin.from("seller_payouts").update({ pi_payment_id: paymentId }).eq("id", row.id)
+
+      const txid: string = await pi.submitPayment(paymentId)
+      await pi.completePayment(paymentId, txid)
+
+      await admin.from("seller_payouts").update({
+        status: "settled", pi_tx_id: txid,
+        settled_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      }).eq("id", row.id)
+
+      results.push({ id: row.id, ok: true, detail: txid })
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : "Unknown payout failure"
+      // Back to pending so the next tick retries, unless it has failed too
+      // often — then it stops and waits for a person to look at it.
+      const attempts = Number(row.attempts ?? 0) + 1
+      await admin.from("seller_payouts").update({
+        status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
+        failure_reason: detail.slice(0, 500),
+        updated_at: new Date().toISOString(),
+      }).eq("id", row.id)
+      results.push({ id: row.id, ok: false, detail })
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    drained: results.filter(r => r.ok).length,
+    failed:  results.filter(r => !r.ok).length,
+    results,
+  })
+}
