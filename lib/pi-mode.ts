@@ -63,7 +63,69 @@ export function isPiUserAgent(userAgent: string | null | undefined): boolean {
  */
 export function isPiRequest(headers: Headers): boolean {
   const host = headers.get("x-forwarded-host") || headers.get("host");
-  return isPiHost(host) || isPiUserAgent(headers.get("user-agent"));
+  if (isPiHost(host) || isPiUserAgent(headers.get("user-agent"))) return true;
+
+  // Defence in depth for the PiNet embed on a desktop browser, where neither
+  // of the above fires. Only the document request that PiNet itself initiates
+  // carries a pinet referrer — in-app navigation after that is client-side
+  // routed and never reaches the server, which the React and CSS gating
+  // covers instead.
+  const referer = headers.get("referer");
+  if (referer) {
+    try {
+      if (isPiHost(new URL(referer).hostname)) return true;
+    } catch {
+      /* malformed Referer — ignore */
+    }
+  }
+  return false;
+}
+
+/**
+ * True when the page is embedded by PiNet.
+ *
+ * PiNet does not attach <app>.pinet.com to our deployment as a domain and
+ * does not forward its own Host — verified against production, where a
+ * request to the pinet hostname is answered by PiNet's own shell. It wraps
+ * the app instead, so the request that actually reaches us carries the
+ * .vercel.app host and whatever user agent the visitor is using.
+ *
+ * That matters because PiNet's whole purpose is "Browse Pi Network apps in
+ * any browser": somebody — a reviewer, for instance — can open the app
+ * through PiNet in desktop Chrome, where neither the host nor the UA check
+ * fires, and would then be shown the email sign-in and card-checkout
+ * controls that a listed Pi app must not offer. The embedding itself is the
+ * missing signal.
+ */
+function isEmbeddedByPi(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    // Not framed at all, so there is nothing to inspect.
+    if (window.top === window.self) return false;
+
+    // ancestorOrigins is the reliable reading where it exists (Chromium,
+    // WebKit) and is unaffected by referrer policy.
+    const ancestors = window.location?.ancestorOrigins;
+    if (ancestors && ancestors.length > 0) {
+      for (let i = 0; i < ancestors.length; i++) {
+        try {
+          if (isPiHost(new URL(ancestors[i]).hostname)) return true;
+        } catch {
+          /* not a parseable origin — ignore this entry */
+        }
+      }
+      return false;
+    }
+
+    // Firefox has no ancestorOrigins; fall back to the referrer, which the
+    // embedder sends on the initial navigation.
+    if (document.referrer) {
+      return isPiHost(new URL(document.referrer).hostname);
+    }
+  } catch {
+    /* cross-origin access denied — treat as not-Pi and fall through */
+  }
+  return false;
 }
 
 /**
@@ -76,6 +138,7 @@ export function isPiClient(): boolean {
   if (typeof window === "undefined") return false;
   return (
     isPiHost(window.location?.hostname) ||
-    isPiUserAgent(typeof navigator !== "undefined" ? navigator.userAgent : "")
+    isPiUserAgent(typeof navigator !== "undefined" ? navigator.userAgent : "") ||
+    isEmbeddedByPi()
   );
 }

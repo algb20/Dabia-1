@@ -70,13 +70,28 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           dangerouslySetInnerHTML={{
             __html: `
               (function () {
+                var isPiHost = function (h) {
+                  return /(^|\\.)(pinet|minepi)\\.com$/.test((h || "").toLowerCase());
+                };
                 try {
-                  var h = (location.hostname || "").toLowerCase();
-                  var onPiHost = /(^|\\.)(pinet|minepi)\\.com$/.test(h);
-                  var inPiBrowser = /PiBrowser/i.test(navigator.userAgent || "");
-                  if (onPiHost || inPiBrowser) {
-                    document.documentElement.setAttribute("data-pi", "1");
+                  var pi = isPiHost(location.hostname) ||
+                           /PiBrowser/i.test(navigator.userAgent || "");
+
+                  // PiNet embeds the app rather than proxying it, and it is
+                  // reachable from any browser, so neither the host nor the
+                  // UA fires for someone opening it through PiNet on desktop.
+                  if (!pi && window.top !== window.self) {
+                    var a = location.ancestorOrigins;
+                    if (a && a.length) {
+                      for (var i = 0; i < a.length; i++) {
+                        try { if (isPiHost(new URL(a[i]).hostname)) { pi = true; break; } } catch (e) {}
+                      }
+                    } else if (document.referrer) {
+                      try { pi = isPiHost(new URL(document.referrer).hostname); } catch (e) {}
+                    }
                   }
+
+                  if (pi) document.documentElement.setAttribute("data-pi", "1");
                 } catch (e) {}
               })();
             `,
