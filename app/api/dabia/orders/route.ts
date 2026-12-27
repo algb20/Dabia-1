@@ -31,6 +31,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piUidFromToken, verifyPaymentForOrder } from "@/lib/dabia/pi-platform"
+import { rateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 type Caller = { userId: string; piUid: string | null }
@@ -92,6 +93,12 @@ const SELLER_STATUSES = new Set([
 ])
 
 export async function POST(req: NextRequest) {
+  // First, before the admin client and before resolveCaller — which calls
+  // Pi's /me to check a token. An unauthenticated flood must be cheap to
+  // refuse, and must not spend our Pi rate budget.
+  const gate = rateLimit(`orders:ip:${callerKey(req)}`, LIMITS.orderRead.limit, LIMITS.orderRead.windowMs)
+  if (!gate.ok) return tooMany(gate.retryAfter)
+
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ error: "Not configured" }, { status: 503 })
 
@@ -101,6 +108,14 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({} as any))
   const action = body?.action as string
+
+  // Keyed on the resolved identity, not the address: an attacker can rotate
+  // addresses for nothing, but a Pi account costs them a real sign-up.
+  const budget = action === "create" ? LIMITS.orderCreate
+    : ["listBuyer", "listSeller", "getById", "getByNumber", "getDispute", "listSellerDisputes"].includes(action)
+      ? LIMITS.orderRead : LIMITS.write
+  const verdict = rateLimit(`orders:${action}:${callerKey(req, meId)}`, budget.limit, budget.windowMs)
+  if (!verdict.ok) return tooMany(verdict.retryAfter)
 
   switch (action) {
     // ── إنشاء طلب — بعد دفع حقيقي مُتحقَّق منه فقط ───────────────────────────

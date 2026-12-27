@@ -23,6 +23,18 @@
 // and changes nothing. It does NOT pretend to pay: a payout that silently
 // no-ops is worse than one that is plainly pending, because the seller
 // believes they were paid.
+//
+// pi-backend is NOT a dependency of this project, and is imported here only
+// when payouts are switched on. The only published version pins
+// stellar-sdk@10, which drags in a tree that more than doubled this app's
+// advisory count — too high a price for a feature that cannot run until a
+// secret is added. Install it in the same step as the seed:
+//
+//     npm install pi-backend
+//
+// Upgrading its stellar-sdk is not an option: pi-backend calls
+// StellarSdk.Server, which was removed in v11, so the override breaks
+// payouts at runtime without failing the build.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
@@ -91,8 +103,22 @@ export async function GET(req: NextRequest) {
   }
 
   // ── التصريف: واحدة تلو الأخرى، بمطالبة الصفّ قبل أي اتصال شبكي ──────────
-  const PiNetwork = (await import("pi-backend")).default as any
-  const pi = new PiNetwork(process.env.PI_API_KEY as string, WALLET_SEED as string)
+  // webpackIgnore keeps the bundler from resolving this at build time: the
+  // package is deliberately not a dependency (see the header).
+  let pi: any
+  try {
+    const mod: any = await import(/* webpackIgnore: true */ "pi-backend")
+    const PiNetwork = mod.default ?? mod
+    pi = new PiNetwork(process.env.PI_API_KEY as string, WALLET_SEED as string)
+  } catch {
+    return NextResponse.json({
+      ok: true,
+      drained: 0,
+      queued: pending?.length ?? 0,
+      owed: Number(owed.toFixed(7)),
+      blocked: "The wallet seed is set but pi-backend is not installed. Run: npm install pi-backend",
+    })
+  }
 
   // An A2U payment left unfinished by an earlier crash blocks every new one.
   // Resolve it before trying to create another, as the SDK docs require.

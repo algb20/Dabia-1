@@ -4,6 +4,7 @@ import {
   piUidFromToken, getPiPayment, approvePiPayment, completePiPayment,
   piConfigured, AMOUNT_EPSILON, type PiPayment,
 } from "@/lib/dabia/pi-platform"
+import { rateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Pi Network Payment Server Approval — الموافقة الفعلية من جهة الخادم
@@ -63,6 +64,15 @@ async function expectedAmount(
 
 export async function POST(req: NextRequest) {
   try {
+    // Before anything else, including authentication. Verifying a Pi token
+    // means calling Pi's /me, so an unauthenticated flood of junk tokens
+    // would spend our Pi rate budget and take checkout down for everyone
+    // long before any 401 was returned. Keyed on the address because at this
+    // point there is no identity to key on.
+    const verdict = rateLimit(
+      `payments:${callerKey(req)}`, LIMITS.payment.limit, LIMITS.payment.windowMs)
+    if (!verdict.ok) return tooMany(verdict.retryAfter)
+
     // A listed Pi app settles in Pi, so this route is the only payment rail
     // that matters on the Pi surface. It must never approve blindly.
     if (!piConfigured()) {
