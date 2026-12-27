@@ -1297,6 +1297,26 @@ async function ordersApi<T>(action: string, payload: Record<string, any> = {}): 
   } catch { return null }
 }
 
+// ── البيانات الخاصّة تمرّ بالخادم ──────────────────────────────────────────
+// Messages, notifications and withdrawals used to call database functions
+// that took the acting user's id as a parameter. Pi users hold no Supabase
+// session, so auth.uid() was null inside the database and those functions
+// had nothing to check the id against — they believed it. Measured against
+// production with only the publishable key, passing p_me = 1 returned that
+// user's threads and notifications. The route establishes identity from a
+// verified Pi token or a Supabase JWT and scopes every query to it, so the
+// userId arguments below are kept for call-site compatibility and ignored.
+async function meApi<T>(action: string, payload: Record<string, any> = {}): Promise<T | null> {
+  try {
+    const headers = await buildAuthHeaders()
+    const res = await fetch('/api/dabia/me', {
+      method: 'POST', headers, body: JSON.stringify({ action, ...payload }),
+    })
+    if (!res.ok) return null
+    return (await res.json()) as T
+  } catch { return null }
+}
+
 export async function createOrder(d: DBOrder): Promise<DBOrder> {
   // الملكية (user_id) والحالة الأولية يفرضهما الخادم من الهوية — لا نرسلهما ثقةً.
   const res = await ordersApi<{ order?: DBOrder; error?: string }>('create', { order: d })
@@ -1364,7 +1384,7 @@ export async function getRealNotifications(userId: string): Promise<RealNotif[]>
     // 1) الإشعارات المحفوظة (أحداث فعلية: متابعة/رسالة/نزاع/طلب/منشور) — المصدر
     // الأساسي، بحالة "مقروء" حقيقية محفوظة في القاعدة.
     try {
-      const { data: persisted } = await supabase.rpc('get_notifications', { p_me: Number(userId), p_limit: 60 })
+      const persisted = (await meApi<{ notifications?: any[] }>('notifications', { limit: 60 }))?.notifications ?? null
       ;(persisted as any[] ?? []).forEach(n => notifs.push({
         id: `db-${n.id}`, type: n.type, title: n.title, body: n.body || "",
         time: n.created_at, read: n.read, link: n.link || undefined,
@@ -1421,11 +1441,11 @@ export async function adminResolveReport(adminId: string, reportId: string, stat
 
 // عدد الإشعارات غير المقروءة (المحفوظة فقط) — لشارة الجرس
 export async function getNotificationsUnread(userId: string): Promise<number> {
-  try { const { data } = await supabase.rpc('notifications_unread', { p_me: Number(userId) }); return Number(data) || 0 } catch { return 0 }
+  return (await meApi<{ count?: number }>('notificationsUnread'))?.count ?? 0
 }
 // تعليم كل الإشعارات كمقروءة عند فتح اللوحة
 export async function markNotificationsRead(userId: string): Promise<void> {
-  try { await supabase.rpc('mark_notifications_read', { p_me: Number(userId) }) } catch {}
+  await meApi('markNotificationsRead')
 }
 // ملاحظة: تعريف updateOrderStatus القديم (id, status, pi_tx_id) حُذف — استُبدل
 // بالنسخة الأحدث أعلاه (orderId, status, note) التي تدعم كامل تتبع الطلبات
@@ -1476,13 +1496,13 @@ export interface DBWithdrawal {
 }
 export async function requestWithdrawal(userId: string, amount: number): Promise<{ ok: boolean; error?: string; withdrawal?: DBWithdrawal }> {
   try {
-    const { data, error } = await supabase.rpc('request_withdrawal', { p_user: Number(userId), p_amount: amount })
-    if (error) return { ok: false, error: error.message.includes('insufficient') ? 'Insufficient balance' : error.message }
-    return { ok: true, withdrawal: data as DBWithdrawal }
+    const res = await meApi<{ withdrawal?: DBWithdrawal; error?: string }>('requestWithdrawal', { amount })
+    if (!res?.withdrawal) return { ok: false, error: res?.error?.includes('insufficient') ? 'Insufficient balance' : (res?.error ?? 'Failed') }
+    return { ok: true, withdrawal: res.withdrawal }
   } catch (e) { return { ok: false, error: e instanceof Error ? e.message : 'Failed' } }
 }
 export async function listWithdrawals(userId: string): Promise<DBWithdrawal[]> {
-  try { const { data } = await supabase.rpc('list_withdrawals', { p_user: Number(userId) }); return (data ?? []) as DBWithdrawal[] } catch { return [] }
+  return (await meApi<{ withdrawals?: DBWithdrawal[] }>('withdrawals'))?.withdrawals ?? []
 }
 export async function adminListWithdrawals(adminId: string): Promise<DBWithdrawal[]> {
   try { const { data, error } = await supabase.rpc('admin_list_withdrawals', { p_admin: Number(adminId) }); if (error || !data) return []; return data as DBWithdrawal[] } catch { return [] }
@@ -1699,28 +1719,28 @@ export interface DBDMThread {
 
 export async function openDMThread(meId: string, otherId: string): Promise<string | null> {
   try {
-    const { data, error } = await supabase.rpc('dm_open_thread', { p_me: Number(meId), p_other: Number(otherId) })
+    const { data, error } = { data: (await meApi<{ thread?: any }>('dmOpen', { otherId }))?.thread ?? null, error: null as any }
     if (error || data == null) return null
     return String(data)
   } catch { return null }
 }
 export async function sendDM(threadId: string, senderId: string, text: string): Promise<DBDMMessage | null> {
   try {
-    const { data, error } = await supabase.rpc('dm_send', { p_thread: Number(threadId), p_sender: Number(senderId), p_text: text })
+    const { data, error } = { data: (await meApi<{ message?: any }>('dmSend', { threadId, text }))?.message ?? null, error: null as any }
     if (error || !data) return null
     return data as DBDMMessage
   } catch { return null }
 }
 export async function getDMMessages(threadId: string, meId: string, after?: string): Promise<DBDMMessage[]> {
   try {
-    const { data, error } = await supabase.rpc('dm_get_messages', { p_thread: Number(threadId), p_me: Number(meId), p_after: after ?? null })
+    const { data, error } = { data: (await meApi<{ messages?: any[] }>('dmMessages', { threadId, after }))?.messages ?? null, error: null as any }
     if (error || !data) return []
     return data as DBDMMessage[]
   } catch { return [] }
 }
 export async function listDMThreads(meId: string): Promise<DBDMThread[]> {
   try {
-    const { data, error } = await supabase.rpc('dm_list_threads', { p_me: Number(meId) })
+    const { data, error } = { data: (await meApi<{ threads?: any[] }>('dmThreads'))?.threads ?? null, error: null as any }
     if (error || !data) return []
     return (data as any[]).map(r => ({
       thread_id: String(r.thread_id), other_id: String(r.other_id), other_username: r.other_username,
@@ -1730,10 +1750,10 @@ export async function listDMThreads(meId: string): Promise<DBDMThread[]> {
   } catch { return [] }
 }
 export async function markDMRead(threadId: string, meId: string): Promise<void> {
-  try { await supabase.rpc('dm_mark_read', { p_thread: Number(threadId), p_me: Number(meId) }) } catch {}
+  await meApi('dmMarkRead', { threadId })
 }
 export async function getDMUnreadCount(meId: string): Promise<number> {
-  try { const { data } = await supabase.rpc('dm_unread_count', { p_me: Number(meId) }); return Number(data) || 0 } catch { return 0 }
+  return (await meApi<{ count?: number }>('dmUnread'))?.count ?? 0
 }
 
 // خلاصة اجتماعية بأسلوب TikTok: 'foryou' (خوارزمية) أو 'following' (من تتابعهم)
