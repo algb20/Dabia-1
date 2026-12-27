@@ -518,17 +518,17 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
             إلى داخل صفحة المنتج لتفادي التشويش البصري على الشبكة) */}
         <div className="absolute right-1.5 top-1.5 flex flex-col items-end gap-1">
           {p.trend === "hot" && (
-            <span className="flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] backdrop-blur-sm">
+            <span className="chip-scrim flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px]">
               <Flame className="h-2.5 w-2.5 text-red-400" />
             </span>
           )}
           {p.trend === "up" && (
-            <span className="flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] backdrop-blur-sm">
+            <span className="chip-scrim flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px]">
               <TrendingUp className="h-2.5 w-2.5 text-emerald-400" />
             </span>
           )}
           {p.trend === "new" && (
-            <span className="flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[9px] backdrop-blur-sm">
+            <span className="chip-scrim flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px]">
               <Sparkles className="h-2.5 w-2.5 text-blue-400" />
             </span>
           )}
