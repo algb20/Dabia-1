@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
+import type { NextRequest } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
+import { isPiRequest } from "@/lib/pi-mode"
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Health check — هل التطبيق سليم فعلاً في الإنتاج؟
@@ -44,7 +46,7 @@ async function checkDatabase(): Promise<Check> {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const database = await checkDatabase()
   const piPayments: Check = process.env.PI_API_KEY
     ? { ok: true }
@@ -56,6 +58,16 @@ export async function GET() {
     {
       ok,
       checks: { database, piPayments },
+      // Which surface answered, and whether the Pi gating recognised it.
+      // PiNet is a reverse proxy rather than a Vercel domain, so the Host we
+      // receive is the .vercel.app one even for a Pioneer on pinet.com; this
+      // makes it visible which signal actually fired. Hostnames are not
+      // secrets, and no header value is echoed back verbatim.
+      surface: {
+        host: req.headers.get("x-forwarded-host") || req.headers.get("host") || null,
+        viaPiBrowser: /PiBrowser/i.test(req.headers.get("user-agent") || ""),
+        piGatingActive: isPiRequest(req.headers),
+      },
       // Useful when several deployments are in play and it is not obvious
       // which one answered.
       commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "local",
