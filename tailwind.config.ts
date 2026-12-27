@@ -13,27 +13,57 @@ const config: Config = {
   theme: {
   	extend: {
   		fontFamily: {
-  			sans: ['system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+  			// Inter, loaded by next/font in app/layout.tsx. The app had no
+  			// typeface of its own and fell through to whatever the device
+  			// happened to have, which is the loudest difference between an app
+  			// that looks designed and one that does not.
+  			sans: ['var(--font-sans)', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
   			serif: ['Georgia', 'ui-serif', 'serif'],
   		},
   		colors: {
-  			// The app was built with hard-coded `amber-*` utilities as its accent.
-  			// Rather than rewrite ~500 call sites, the scale itself is remapped to
-  			// the Discover site's restrained brass, so the whole app inherits the
-  			// refined tone against the new verdigris base. Dabia's gold identity
-  			// is kept — it is simply no longer neon.
+  			// ── Theme-aware accent scales ──────────────────────────────────────
+  			// These were fixed hex values, tuned by eye against the dark theme.
+  			// In light mode that made them unreadable: measuring every text node
+  			// on the home page found 40 of 120 below the 4.5:1 contrast floor,
+  			// and every single price sat at 2.12:1 — brass on white. The price
+  			// is the most important text in a shop.
+  			//
+  			// Each step now reads a CSS variable that app/globals.css defines
+  			// per theme, so one definition serves both: luminous on charcoal,
+  			// deepened on paper. The `<alpha-value>` placeholder keeps opacity
+  			// utilities such as `bg-amber-400/10` working.
+  			//
+  			// Steps 400 and 500 carry ~95% of all usage; the rest stay fixed.
   			amber: {
   				50:  '#faf6ec',
   				100: '#f3ecd6',
   				200: '#e9dcb2',
-  				300: '#dcc584',
-  				400: '#d3ad57',
-  				500: '#c0973f',
-  				600: '#a37c2c',
+  				300: 'hsl(var(--c-amber-300) / <alpha-value>)',
+  				400: 'hsl(var(--c-amber-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-amber-500) / <alpha-value>)',
+  				600: 'hsl(var(--c-amber-600) / <alpha-value>)',
   				700: '#8f7016',
   				800: '#6d551a',
   				900: '#5a4719',
   				950: '#33270c',
+  			},
+  			emerald: {
+  				400: 'hsl(var(--c-emerald-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-emerald-500) / <alpha-value>)',
+  				600: 'hsl(var(--c-emerald-600) / <alpha-value>)',
+  			},
+  			teal: {
+  				400: 'hsl(var(--c-teal-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-teal-500) / <alpha-value>)',
+  			},
+  			cyan: {
+  				400: 'hsl(var(--c-cyan-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-cyan-500) / <alpha-value>)',
+  			},
+  			red: {
+  				400: 'hsl(var(--c-red-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-red-500) / <alpha-value>)',
+  				600: 'hsl(var(--c-red-600) / <alpha-value>)',
   			},
   			// Blue read as a foreign accent against verdigris + brass, so it was
   			// once remapped to a periwinkle that stood for Pi identity. That is
@@ -52,10 +82,10 @@ const config: Config = {
   				50:  '#eef4f9',
   				100: '#dbe8f3',
   				200: '#bcd4e8',
-  				300: '#93b8d8',
-  				400: '#5f97c4',
-  				500: '#3f7cab',
-  				600: '#2f638c',
+  				300: 'hsl(var(--c-blue-300) / <alpha-value>)',
+  				400: 'hsl(var(--c-blue-400) / <alpha-value>)',
+  				500: 'hsl(var(--c-blue-500) / <alpha-value>)',
+  				600: 'hsl(var(--c-blue-600) / <alpha-value>)',
   				700: '#284f6f',
   				800: '#24425b',
   				900: '#22384d',

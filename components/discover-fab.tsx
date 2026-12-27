@@ -16,6 +16,31 @@ export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
   // يُركّب بعد الترطيب فقط — يمنع أي اختلاف بين الخادم والعميل
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
+
+  // Steps aside while you read. A pill pinned above the tab bar sits on top of
+  // whatever happens to be at that scroll position — on the Space tab it
+  // landed squarely on the group-deals copy. Hiding on the way down and
+  // returning on the way up is what a floating action is expected to do, and
+  // it costs the user nothing: scrolling back up is how you reach for it.
+  const [retracted, setRetracted] = useState(false)
+  useEffect(() => {
+    let last = window.scrollY
+    let frame = 0
+    const onScroll = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const y = window.scrollY
+        // 6px of slack so a jittery finger does not flicker it.
+        if (Math.abs(y - last) > 6) {
+          setRetracted(y > last && y > 120)
+          last = y
+        }
+      })
+    }
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => { window.removeEventListener("scroll", onScroll); if (frame) cancelAnimationFrame(frame) }
+  }, [])
   // على سطح Pi لا يظهر هذا الجسر إطلاقاً: مسار /discover نفسه مُحوَّل هناك
   // (middleware.ts)، فزرٌّ يقود إلى تحويل ليس ميزة بل عنصر واجهة معطّل.
   const piMode = usePiMode()
@@ -32,7 +57,11 @@ export default function DiscoverFab({ hidden = false }: { hidden?: boolean }) {
       href="/discover"
       aria-label="Dabia Discover — فهرس المنتجات الأصلية ومقارنة الأسعار"
       title="Discover — مقارنة الأسعار من المصادر الرسمية"
-      className="dbf-root group fixed bottom-24 left-4 z-30 flex h-11 items-center rounded-full"
+      className={`dbf-root group fixed bottom-24 left-4 z-30 flex h-11 items-center rounded-full transition-all duration-300 ${
+        retracted ? "pointer-events-none translate-y-6 opacity-0" : "translate-y-0 opacity-100"
+      }`}
+      aria-hidden={retracted}
+      tabIndex={retracted ? -1 : undefined}
     >
       {/* حلقات التردّد — زخرفية بحتة */}
       <span aria-hidden className="dbf-ring dbf-ring-1" />

@@ -47,6 +47,38 @@
     --shadow-lg:           0 4px 20px hsl(170 30% 2% / 0.7), 0 20px 48px hsl(170 30% 2% / 0.45);
     --shadow-amber:        0 4px 20px hsl(167 61% 48% / 0.20), 0 1px 4px hsl(167 61% 48% / 0.10);
     --glow-amber:          0 0 24px hsl(167 61% 48% / 0.16);
+
+    /* ── Accent scales, dark ──────────────────────────────────────────────
+       Read by tailwind.config.ts so every `amber-400`, `emerald-400` and the
+       rest resolve per theme instead of per hex. Luminous here, because they
+       sit on a near-black surface. */
+    --c-amber-300:   42 62% 68%;
+    --c-amber-400:   42 58% 58%;
+    --c-amber-500:   40 56% 50%;
+    --c-amber-600:   38 56% 42%;
+    --c-emerald-400: 158 58% 50%;
+    --c-emerald-500: 158 60% 42%;
+    --c-emerald-600: 159 62% 34%;
+    --c-teal-400:    172 60% 48%;
+    --c-teal-500:    172 62% 40%;
+    --c-cyan-400:    189 62% 52%;
+    --c-cyan-500:    190 64% 44%;
+    --c-red-400:     2 70% 62%;
+    --c-red-500:     2 68% 55%;
+    --c-red-600:     2 66% 47%;
+    --c-blue-300:    206 42% 66%;
+    --c-blue-400:    206 44% 57%;
+    --c-blue-500:    206 48% 48%;
+    --c-blue-600:    207 52% 39%;
+
+    /* Lightness of the generated product plate, for listings with no photo.
+       Dark here so a plate reads as part of the surface, not a hole in it. */
+    --plate-s:  18%;
+    --plate-l1: 24%;
+    --plate-l2: 15%;
+    --plate-l3: 10%;
+    --plate-key: 255 255 255;   /* key light on a dark plate is white */
+    --plate-key-a: 0.07;
   }
 
   /* ── Light mode — warm white premium ───────────────────────── */
@@ -88,6 +120,39 @@
     --shadow-lg:           0 4px 20px hsl(156 12% 8% / 0.10), 0 20px 48px hsl(156 12% 8% / 0.07);
     --shadow-amber:        0 4px 20px hsl(169 82% 24% / 0.18);
     --glow-amber:          0 0 24px hsl(169 82% 24% / 0.12);
+
+    /* ── Accent scales, light ─────────────────────────────────────────────
+       The same tokens, deepened for white. The dark values failed badly on
+       paper — brass at 2.12:1 behind every price, emerald at 1.00:1 on its
+       own tinted panel. These clear 4.5:1 against white and against the
+       pale tinted panels the app pairs them with. */
+    --c-amber-300:   38 68% 42%;
+    --c-amber-400:   38 74% 32%;
+    --c-amber-500:   37 78% 27%;
+    --c-amber-600:   36 80% 23%;
+    --c-emerald-400: 160 76% 24%;
+    --c-emerald-500: 160 80% 20%;
+    --c-emerald-600: 161 82% 17%;
+    --c-teal-400:    174 76% 24%;
+    --c-teal-500:    174 80% 20%;
+    --c-cyan-400:    193 76% 28%;
+    --c-cyan-500:    193 80% 24%;
+    --c-red-400:     2 72% 42%;
+    --c-red-500:     2 74% 37%;
+    --c-red-600:     2 76% 32%;
+    --c-blue-300:    208 52% 44%;
+    --c-blue-400:    208 58% 35%;
+    --c-blue-500:    208 62% 30%;
+    --c-blue-600:    209 66% 25%;
+
+    /* On paper a plate must be a pale tile, not the black hole the dark
+       values produced — the single worst thing about light mode before. */
+    --plate-s:  26%;
+    --plate-l1: 95%;
+    --plate-l2: 90%;
+    --plate-l3: 85%;
+    --plate-key: 255 255 255;
+    --plate-key-a: 0.55;
   }
 
   *, *::before, *::after {
@@ -100,6 +165,14 @@
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
     -webkit-overflow-scrolling: touch;
+
+    /* Inter's defaults are conservative. `cv11` gives the single-storey
+       lowercase g that reads better at small sizes, `ss01` the open digits.
+       `tnum` makes every figure the same width, so a price does not shift
+       sideways as it updates and a column of prices lines up — the detail
+       people read as "finished" without being able to name it. */
+    font-feature-settings: "cv11", "ss01", "tnum";
+    font-variant-numeric: tabular-nums;
   }
 
   body {
@@ -657,4 +730,21 @@ html[data-pi="1"] .pi-only-hide {
    off-platform price comparison does not belong on top of a checkout. */
 html[data-overlay="1"] .dbf-root {
   display: none !important;
+}
+
+/* ── Scrim behind a badge that sits on product media ────────────────────────
+   These badges were a hardcoded `bg-black/65`. Over a photograph that is
+   right in either theme, but the app also draws a pale generated plate for
+   listings with no photo, and on paper a black pill punched a hole in it.
+   The scrim now follows the theme: smoked glass on charcoal, frosted white
+   on paper, with a hairline so it still separates from a bright photo. */
+.chip-scrim {
+  background: rgb(255 255 255 / 0.84);
+  border: 1px solid hsl(var(--foreground) / 0.08);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.dark .chip-scrim {
+  background: rgb(0 0 0 / 0.62);
+  border-color: rgb(255 255 255 / 0.10);
 }

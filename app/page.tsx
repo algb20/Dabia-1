@@ -26,8 +26,9 @@ import {
   Lightbulb, Send, UserPlus, CheckCheck, Layers, Heart, TrendingUp,
   ArrowRight, ShieldCheck, Store, LayoutGrid, Grid3x3, Hexagon,
   Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
-  MapPin, Navigation, ChevronDown, Palette, Download
+  MapPin, Navigation, ChevronDown, Palette, Download, Gavel,
 } from "lucide-react"
+import type { LucideIcon } from "lucide-react"
 
 // ─── Pi SDK global type (declared again locally for type-safety in this file) ─
 declare global {
@@ -297,20 +298,34 @@ function ProductMedia({
   }
 
   // No photo yet, so draw a plate rather than leave a grey hole. Hue varies per
-  // product for recognisability, but saturation and lightness stay clamped low
-  // so the grid reads as one dark surface instead of a bag of sweets — the
-  // same restraint the Discover site uses for its monogram tiles.
+  // product for recognisability, but saturation and lightness stay clamped so
+  // the grid reads as one surface instead of a bag of sweets.
+  //
+  // Lightness comes from --plate-* rather than literals. Those literals were
+  // dark values, which meant that in light mode every listing without a photo
+  // punched a near-black rectangle into a white page — the worst thing about
+  // light mode, and invisible to anyone only ever looking at the dark theme.
   const hue = hueFrom(alt || "dabia")
+  const step = (deltaHue: number, l: string) =>
+    `hsl(${(hue + deltaHue) % 360} var(--plate-s) var(${l}))`
   return (
     <div
       className="relative flex h-full w-full items-center justify-center overflow-hidden select-none"
       style={{
-        background: `radial-gradient(120% 100% at 30% 0%, hsl(${hue} 24% 22%) 0%, hsl(${(hue + 18) % 360} 22% 13%) 55%, hsl(${(hue + 30) % 360} 20% 9%) 100%)`,
+        background: `radial-gradient(120% 100% at 30% 0%, ${step(0, "--plate-l1")} 0%, ${step(18, "--plate-l2")} 55%, ${step(30, "--plate-l3")} 100%)`,
       }}
     >
       {/* Soft key light, so the plate has depth instead of reading as flat fill */}
-      <span aria-hidden className="pointer-events-none absolute -top-1/4 left-1/4 h-2/3 w-2/3 rounded-full bg-white/[0.07] blur-2xl" />
-      <span role="img" aria-label={alt} className={`relative drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)] ${emojiClassName}`}>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -top-1/4 left-1/4 h-2/3 w-2/3 rounded-full blur-2xl"
+        style={{ background: `rgb(var(--plate-key) / var(--plate-key-a))` }}
+      />
+      <span
+        role="img" aria-label={alt}
+        className={`relative ${emojiClassName}`}
+        style={{ filter: "drop-shadow(0 6px 14px hsl(var(--foreground) / 0.28))" }}
+      >
         {src || "📦"}
       </span>
     </div>
@@ -318,6 +333,48 @@ function ProductMedia({
 }
 const fmtNum = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n)
 const HIGH_VALUE = 500
+
+// ─── المزاد والشراء الجماعي — موقوفان مؤقتاً ────────────────────────────────
+// Live auctions and group deals are built — the cards, the bidding sheet, the
+// realtime subscription and the create flow are all here — but switched off.
+//
+// Two things have to land before they can be turned on:
+//   1. The four tables they need do not exist. db/auctions-and-group-deals.sql
+//      creates them, read-only.
+//   2. The client writes to those tables directly: placeBid updates
+//      auctions.current_bid from the browser. Opening the write policies that
+//      would make that work would let anyone bid as anybody or set a price to
+//      whatever they liked. They need a server route of the same shape as
+//      app/api/dabia/products/route.ts first.
+//
+// Until both are done this stays false, the sections say so plainly rather
+// than showing an empty list that looks like nobody is selling, and nothing
+// is fetched. Flip it to true once the route exists and the SQL has run.
+const LIVE_TRADING_ENABLED = false
+
+// Panel shown in place of a feature that is built but switched off. Says so
+// outright: an empty list reads as "nobody is selling here", which is a worse
+// thing for a shop to say than "this is not open yet".
+function PausedFeature({ icon: Icon, title, body }: { icon: LucideIcon; title: string; body: string }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-border bg-secondary/40 p-4">
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-card">
+          <Icon className="h-4.5 w-4.5 text-muted-foreground" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[13px] font-black">{title}</p>
+            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] font-bold text-amber-400">
+              Coming soon
+            </span>
+          </div>
+          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">{body}</p>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function timeLeft(iso: string) {
   const ms = new Date(iso).getTime() - Date.now()
@@ -446,7 +503,7 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
         {/* Top-left: auth + official */}
         <div className="absolute left-1.5 top-1.5 flex flex-col gap-1">
           {p.verified && (
-            <span className="flex items-center gap-0.5 rounded-full bg-black/65 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400 backdrop-blur-sm">
+            <span className="chip-scrim flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold text-emerald-400">
               <BadgeCheck className="h-2.5 w-2.5" />Auth
             </span>
           )}
@@ -3267,7 +3324,12 @@ function SpaceTab() {
 
   const load = useCallback(() => {
     setLoading(true)
-    Promise.all([getLiveAuctions(), getOpenGroupDeals(), getFeedPosts(100), getLiveStreams(), getUpcomingStreams()])
+    // Auctions and group deals are paused, so they are not fetched. Their
+    // tables do not exist yet and every load asked for them anyway, costing
+    // two 404s per visit. See LIVE_TRADING_ENABLED.
+    const auctionsP = LIVE_TRADING_ENABLED ? getLiveAuctions()   : Promise.resolve([] as DBAuction[])
+    const dealsP    = LIVE_TRADING_ENABLED ? getOpenGroupDeals() : Promise.resolve([] as DBGroupDeal[])
+    Promise.all([auctionsP, dealsP, getFeedPosts(100), getLiveStreams(), getUpcomingStreams()])
       .then(([a, d, posts, live, up]) => { setAuctions(a); setDeals(d); setAnnouncements(posts.filter(p => p.type === "announcement")); setLiveStreams(live); setUpcoming(up) })
       .finally(() => setLoading(false))
   }, [])
@@ -3380,15 +3442,22 @@ function SpaceTab() {
       <section className="space-y-3">
         <div className="flex items-center gap-2">
           <p className="text-xs font-bold flex items-center gap-2 flex-1">
-            <Radio className="h-3.5 w-3.5 text-red-400 animate-pulse" />Live Auctions
+            <Radio className={`h-3.5 w-3.5 ${LIVE_TRADING_ENABLED ? "text-red-400 animate-pulse" : "text-muted-foreground"}`} />
+            Live Auctions
           </p>
-          {isMerchant && (
+          {LIVE_TRADING_ENABLED && isMerchant && (
             <button onClick={() => setShowCreateAuction(true)} className="flex items-center gap-1 rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-black">
               <Plus className="h-3 w-3" />Start
             </button>
           )}
         </div>
-        {loading ? <SkeletonCard /> : auctions.length === 0 ? (
+        {!LIVE_TRADING_ENABLED ? (
+          <PausedFeature
+            icon={Gavel}
+            title="Auctions are paused"
+            body="Bidding is built and ready, but it stays off until settlement has been through a full security review. We would rather open it late than open it wrong."
+          />
+        ) : loading ? <SkeletonCard /> : auctions.length === 0 ? (
           <p className="text-[12px] text-muted-foreground text-center py-6">No live auctions right now</p>
         ) : auctions.map(a => <RealAuctionCard key={a.id} auction={a} />)}
       </section>
@@ -3396,9 +3465,16 @@ function SpaceTab() {
       {/* Group shopping — خصم حقيقي يُفعَّل فعلياً عند بلوغ العدد */}
       <section className="space-y-3">
         <p className="text-xs font-bold flex items-center gap-2">
-          <Users className="h-3.5 w-3.5 text-teal-400" />Group Deals
+          <Users className={`h-3.5 w-3.5 ${LIVE_TRADING_ENABLED ? "text-teal-400" : "text-muted-foreground"}`} />
+          Group Deals
         </p>
-        {loading ? <SkeletonCard /> : deals.length === 0 ? (
+        {!LIVE_TRADING_ENABLED ? (
+          <PausedFeature
+            icon={Users}
+            title="Group deals are paused"
+            body="Buying together at a lower price is built, and switches on alongside auctions once the same review is done."
+          />
+        ) : loading ? <SkeletonCard /> : deals.length === 0 ? (
           <p className="text-[12px] text-muted-foreground text-center py-6">No open group deals right now</p>
         ) : deals.map(d => <RealGroupDealCard key={d.id} deal={d} onJoined={load} />)}
       </section>
@@ -4284,9 +4360,16 @@ export default function DabiaApp() {
   const [showMore,   setShowMore]   = useState(false)
 
   // ضمان إضافي (بجانب سكربت layout.tsx) — يُعيد فرض الثيم المحفوظ في كل مرة يُفتح التطبيق فعلياً
+  //
+  // This is the third place that reads dabia_theme, after layout.tsx and the
+  // settings screen, and all three carry their own default. When the default
+  // moved to light the other two were changed and this one was not, so the
+  // pre-paint script set light and this effect immediately put dark back —
+  // the flip looked like it had simply not worked. Keep the fallback here
+  // identical to the other two.
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("dabia_theme") || "dark"
+      const saved = localStorage.getItem("dabia_theme") || "light"
       const isDark = saved === "dark" || (saved === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
       document.documentElement.classList.toggle("dark", isDark)
       setIsDarkMode(isDark)

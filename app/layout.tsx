@@ -1,5 +1,6 @@
 import type React from "react";
 import type { Metadata } from "next";
+import { Inter } from "next/font/google";
 import { APP_CONFIG } from "@/lib/app-config";
 import TranslationProvider from "@/components/translation-provider";
 import { Analytics } from "@vercel/analytics/next";
@@ -8,6 +9,19 @@ import "./globals.css";
 
 const appName = APP_CONFIG.NAME;
 const appDescription = APP_CONFIG.DESCRIPTION;
+
+// The app shipped with no typeface of its own: `font-sans` fell through to
+// whatever the device happened to have, so the same screen rendered in Roboto
+// on one phone and in a system UI face on another. Inter is self-hosted by
+// next/font — no request to Google at runtime, no layout shift, and the
+// numerals are the reason to pick it here: `tabular-nums` keeps prices from
+// jittering as they change, which is the kind of detail that separates a shop
+// that looks finished from one that does not.
+const inter = Inter({
+  subsets: ["latin"],
+  display: "swap",
+  variable: "--font-sans",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://dabia-app.vercel.app"),
@@ -45,7 +59,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         {/* يطبَّق فوراً قبل أي رسم — يمنع الوميض ويضمن ثبات الوضع المحفوظ عند كل فتح للتطبيق */}
         <script
@@ -53,7 +67,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             __html: `
               (function () {
                 try {
-                  var t = localStorage.getItem("dabia_theme") || "dark";
+                  // Light by default. The app opened dark, which suited the
+                  // old palette but not a shop: the stores people compare this
+                  // to are light, and photography reads better on paper than
+                  // on charcoal. Dark stays a first-class choice in Settings.
+                  var t = localStorage.getItem("dabia_theme") || "light";
                   var dark = t === "dark" || (t === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
                   document.documentElement.classList.toggle("dark", dark);
                 } catch (e) {}

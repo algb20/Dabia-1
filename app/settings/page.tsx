@@ -21,7 +21,7 @@ export default function SettingsPage() {
   const [showEmailPublic, setShowEmailPublic] = useState(false)
 
   useEffect(() => {
-    setTheme(localStorage.getItem("dabia_theme") || "dark")
+    setTheme(localStorage.getItem("dabia_theme") || "light")
     setNotifs(localStorage.getItem("dabia_notifs") !== "false")
     setShowEmailPublic(localStorage.getItem("dabia_email_public") === "true")
   }, [])
