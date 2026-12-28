@@ -122,7 +122,12 @@ function dbProductToProduct(p: DBProduct): Product {
     reviews: [],
     trend: "new",
     distance: "—",
-    verified: true,
+    // Was hardcoded true, so every product in the catalogue carried an
+    // "Auth" badge. There is no verification field on a product row — I
+    // checked the whole shape — so nothing was ever checked. The only real
+    // signal here is the account tier, which is assigned rather than
+    // claimed, so the badge now follows that and most listings carry none.
+    verified: p.seller_account_type === "official",
     blockchainId: idStr ? `PI-${idStr.slice(0, 8).toUpperCase()}` : "PI-PENDING",
     reviewProof: reviewEvidence(p),
     // The breakdown this replaces was theatre: "sales" counted reviews
@@ -1248,9 +1253,15 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
               <div className="flex items-start gap-3 rounded-2xl border border-blue-400/20 bg-blue-400/5 p-3.5">
                 <BadgeCheck className="h-4 w-4 shrink-0 text-blue-400 mt-0.5" />
                 <div>
-                  <p className="text-[11px] font-bold text-blue-400">Authenticity Guaranteed</p>
+                  {/* "Counterfeits are structurally blocked" described a
+                      structure that does not exist: a product row has no
+                      verification field, so nothing is checked and nothing
+                      is blocked. What is real is the escrow, which is why
+                      the panel now promises that instead. */}
+                  <p className="text-[11px] font-bold text-blue-400">Your payment is protected</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
-                    Seller identity verified · Originals only · Counterfeits are structurally blocked from Dabia.
+                    Pi confirms the payment before the order exists, and the money stays held
+                    until you confirm the item arrived. Open a dispute and it stays held.
                   </p>
                 </div>
               </div>
@@ -3178,7 +3189,9 @@ function HomeTab() {
       {/* Authenticity bar — minimal, always visible */}
       <div className="flex items-center gap-2 rounded-xl border border-emerald-400/15 bg-emerald-400/5 px-3 py-2">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-        <p className="flex-1 text-[10px] text-muted-foreground">All results verified · Originals only · Imitations structurally blocked</p>
+        <p className="flex-1 text-[10px] text-muted-foreground">
+          Every payment is held in escrow until you confirm the item arrived
+        </p>
         {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{fmtNum(data.totalEvaluated)} products</span>}
       </div>
 
