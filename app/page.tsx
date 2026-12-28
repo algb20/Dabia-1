@@ -67,22 +67,39 @@ type NotifType   = "price_drop" | "new_arrival" | "trending" | "order" | "auctio
 interface Review       { id: number; author: string; rating: number; body: string; purchaseTxId: string; verified: boolean; timestamp: string }
 interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; inStock: boolean; deliveryDays: number; isOfficial: boolean; verified: boolean; rating: number; soldCount: number }
 interface TrustIndex   { total: number; breakdown: { sales: number; reviews: number; reliability: number; activity: number }; verifiedSalesCount: number }
-interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; trustScore: number; trustIndex: TrustIndex; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
+// null حتى يصل السجلّ الحقيقي من القاعدة — لا رقم مُقدَّر
+interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
 interface Auction      { id: string; productName: string; image: string; currentBid: number; minIncrement: number; currency: "π"; endsAt: string; status: AuctionStatus; bidCount: number; seller: string; blockchainId: string; verified: boolean }
 interface GroupShop    { id: string; productId: number; productName: string; image: string; originalPrice: number; groupPrice: number; currency: "π"; membersJoined: number; membersNeeded: number; endsAt: string; shareCode: string; status: "open" | "full" | "completed"; createdBy: string }
 interface Notif        { id: number; type: NotifType; title: string; body: string; time: string; read: boolean }
 interface Subscription { userId: string; tier: SubTier; expiresAt: string; features: string[]; paidInPi: number }
 interface TransparencyStats { confirmedTx: number; volumePi: number; activeUsers: number; verifiedProducts: number; fraudCaught: number; serverUptimePct: number; blockHeight: number }
 
-// ─── Trust score formula ───────────────────────────────────────────────────────
-// Accounts for account tier, rating, review count, and seller activity.
-// Range: 40 (new seller) → 100 (official/premium + many verified reviews).
-function computeTrustScore(p: DBProduct): number {
-  const baseTier = p.seller_account_type === "official" ? 30
-    : p.seller_account_type === "premium" ? 22 : 15
-  const reviewBonus = Math.min(30, (p.review_count ?? 0) * 3)
-  const ratingBonus = Math.min(25, Math.round(((p.rating ?? 0) / 5) * 25))
-  return Math.min(100, baseTier + 20 + reviewBonus + ratingBonus)
+// ── ما يستحقّ أن يُسمّى ثقة ─────────────────────────────────────────────────
+// This returned a percentage that looked like a measurement and was not one.
+// It started every seller at 15–30 points for their account tier, added 20
+// unconditionally, and filled the rest from review count and rating. The
+// floor was 35: a seller who had never sold anything, never shipped
+// anything and had no reviews rendered a 35% trust bar.
+//
+// Nothing in it asked whether the seller had ever delivered. A seller who
+// took payment and vanished scored exactly what an honest one did, and the
+// two inputs that did vary — review count and rating — are the easiest
+// things on a marketplace to manufacture. The site already has the real
+// numbers: seller_trust_score returns completed orders and disputes, and
+// against production it reports 0 for the sellers whose cards were showing
+// a comfortable 35.
+//
+// So the card stops inventing one. It shows the rating when there are real
+// reviews behind it, and says there are none when there are not. The
+// delivery record — completed orders, disputes — stays on the product page,
+// where it is fetched from the database rather than assembled from a tier.
+// An unknown seller reads as unknown, which is the honest thing for a buyer
+// about to part with money to see.
+function reviewEvidence(p: DBProduct): { rating: number; count: number } | null {
+  const count = p.review_count ?? 0
+  if (count < 1) return null
+  return { rating: p.rating ?? 0, count }
 }
 
 // ─── Converts a real Supabase product row into the UI's Product shape ─────────
@@ -107,17 +124,13 @@ function dbProductToProduct(p: DBProduct): Product {
     distance: "—",
     verified: true,
     blockchainId: idStr ? `PI-${idStr.slice(0, 8).toUpperCase()}` : "PI-PENDING",
-    trustScore: computeTrustScore(p),
-    trustIndex: {
-      total: computeTrustScore(p),
-      breakdown: {
-        sales:       Math.min(40, (p.review_count ?? 0) * 4),
-        reviews:     Math.min(25, Math.round((p.rating ?? 0) / 5 * 25)),
-        reliability: p.seller_account_type === "official" ? 95 : p.seller_account_type === "premium" ? 80 : 65,
-        activity:    70,
-      },
-      verifiedSalesCount: p.review_count ?? 0,
-    },
+    reviewProof: reviewEvidence(p),
+    // The breakdown this replaces was theatre: "sales" counted reviews
+    // rather than sales, "reliability" was read off the account tier, and
+    // "activity" was the constant 70 for every seller in the catalogue. The
+    // product page fetches the real record from seller_trust_score; until it
+    // arrives there is nothing truthful to show, and null says so.
+    trustIndex: null,
     category: p.category || "Other",
     seller: p.seller_name || "Dabia Seller",
     sellerUserId: p.seller_user_id ? String(p.seller_user_id) : undefined,
@@ -507,8 +520,14 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
       onKeyDown={e => e.key === "Enter" && onOpen(p)}
       aria-label={`${p.name}, ${fmtPi(p.price)}`}
     >
-      {/* Image */}
-      <div className="relative overflow-hidden bg-secondary/30 aspect-square sm:aspect-[3/4]">
+      {/* Image — square, not the 3/4 portrait it was.
+          3/4 is a clothing-catalogue ratio and this catalogue is mostly not
+          clothing: a power bank and a coffee maker in a tall frame are a
+          small object with empty space above and below. It also cost a
+          quarter of the vertical room, which works against the denser grid
+          these cards are laid out in. Square is what mixed-category
+          marketplaces use, and it fits more rows on the same screen. */}
+      <div className="relative overflow-hidden bg-secondary/30 aspect-square">
         <ProductMedia src={p.image} alt={p.name}
           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
           emojiClassName="text-5xl transition-transform duration-300 group-hover:scale-105" />
@@ -571,29 +590,30 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
 
         <p className="line-clamp-2 text-[10px] font-semibold leading-tight sm:text-[11px]">{p.name}</p>
 
+        {/* The star line that stood here printed p.rating unconditionally,
+            so once the honest review line went in beneath it the card read
+            "★ 4.6" and "No reviews yet" together — which is how I found that
+            the rating field carries values with no reviews behind them. One
+            line now, and only when real reviews back it. */}
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-0.5">
-            <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400 shrink-0" />
-            <span className="text-[9px] font-semibold sm:text-[10px]">{p.rating}</span>
-          </div>
           {p.sellerCountry && (
             <span className="text-[11px]" title={p.sellerCountry}>{getCountryFlag(p.sellerCountry)}</span>
           )}
         </div>
 
-        {/* Trust score bar */}
-        {p.trustScore !== undefined && (
-          <div className="flex items-center gap-1">
-            <div className="h-1 flex-1 rounded-full bg-secondary overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${p.trustScore >= 80 ? "bg-emerald-400" : p.trustScore >= 60 ? "bg-amber-400" : "bg-orange-400"}`}
-                style={{ width: `${p.trustScore}%` }}
-              />
-            </div>
-            <span className={`text-[8px] font-bold shrink-0 ${p.trustScore >= 80 ? "text-emerald-400" : p.trustScore >= 60 ? "text-amber-400" : "text-orange-400"}`}>
-              {p.trustScore}
+        {/* Real reviews, or a plain statement that there are none. A bar
+            that reads 35% for a seller with no sales is worse than no bar:
+            it turns "unknown" into a number that looks reassuring. */}
+        {p.reviewProof ? (
+          <div className="flex items-center gap-1 text-[9px]">
+            <Star className="h-2.5 w-2.5 shrink-0 fill-amber-400 text-amber-400" />
+            <span className="font-bold text-foreground">{p.reviewProof.rating.toFixed(1)}</span>
+            <span className="text-muted-foreground">
+              ({p.reviewProof.count} {p.reviewProof.count === 1 ? "review" : "reviews"})
             </span>
           </div>
+        ) : (
+          <div className="text-[9px] text-muted-foreground">No reviews yet</div>
         )}
 
         <div className="mt-auto flex items-baseline gap-1">
@@ -838,8 +858,11 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
   const isHighValue = activeOffer.price >= HIGH_VALUE
   const isOfficial  = p.sellerAccountType === "official"
   // نستخدم الدرجة الحقيقية إن توفّرت (وللبائع سجلّ فعلي)، وإلا التقديري
-  const trustTotal  = sellerTrust && (sellerTrust.reviews_count > 0 || sellerTrust.completed_orders > 0)
-    ? sellerTrust.score : Math.round(p.trustIndex?.total ?? p.trustScore)
+  // Real record or nothing. The fallback this replaces produced a number
+  // for a seller with no sales, no reviews and no history, which is the one
+  // case where a buyer most needs to be told there is nothing to go on.
+  const hasRecord   = !!sellerTrust && (sellerTrust.reviews_count > 0 || sellerTrust.completed_orders > 0)
+  const trustTotal  = hasRecord ? sellerTrust!.score : null
 
   // ── نافذة إتمام الطلب (Checkout) — تُجمع فيها الكمية وبيانات الشحن قبل الدفع ──
   const [showCheckout, setShowCheckout] = useState(false)
@@ -1144,11 +1167,30 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                     </div>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className={`text-xl font-black ${trustTotal >= 90 ? "text-emerald-400" : trustTotal >= 75 ? "text-amber-400" : "text-red-400"}`}>{trustTotal}</p>
-                    <p className="text-[9px] text-muted-foreground leading-none">/ 100 Trust</p>
+                    {trustTotal !== null ? (
+                      <>
+                        <p className={`text-xl font-black ${trustTotal >= 90 ? "text-emerald-400" : trustTotal >= 75 ? "text-amber-400" : "text-red-400"}`}>{trustTotal}</p>
+                        <p className="text-[9px] text-muted-foreground leading-none">/ 100 Trust</p>
+                      </>
+                    ) : (
+                      <span className="rounded-full border border-border px-2 py-1 text-[9px] font-bold text-muted-foreground">
+                        New seller
+                      </span>
+                    )}
                   </div>
                 </div>
-                <Progress value={trustTotal} className="h-1.5" />
+                {trustTotal !== null ? (
+                  <Progress value={trustTotal} className="h-1.5" />
+                ) : (
+                  // No completed sales and no reviews. There is nothing to
+                  // score, so the buyer is told that instead of being shown
+                  // a bar filled to a number that came from the tier they
+                  // signed up on. Escrow is the protection here, not a rating.
+                  <p className="rounded-xl border border-dashed border-border p-2.5 text-[10px] leading-relaxed text-muted-foreground">
+                    This seller has no completed sales or reviews yet, so there is no record to
+                    judge them on. Your payment stays held until you confirm the item arrived.
+                  </p>
+                )}
                 {sellerTrust && (sellerTrust.reviews_count > 0 || sellerTrust.completed_orders > 0) ? (
                   <div className="grid grid-cols-3 gap-2">
                     <div className="rounded-xl bg-secondary/50 p-2 text-center">
