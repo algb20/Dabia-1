@@ -8,6 +8,7 @@
 // فرض الملكية (seller_user_id) يدوياً. القراءة تبقى عامة (متجر مكشوف للجميع).
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
+import { validateListing, firstProblem } from "@/lib/dabia/listing"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { resolveUserId } from "@/lib/dabia/db/resolve-user"
 
@@ -34,6 +35,13 @@ export async function POST(req: NextRequest) {
     // ── إنشاء منتج — البائع ينشئ منتجه فقط ──────────────────────────────────
     case "create": {
       const src = body?.product ?? {}
+      // The whitelist below stops a seller writing a field they shouldn't.
+      // It says nothing about whether the values make sense — so a negative
+      // price, negative stock or an "original price" below the price all
+      // went straight into the catalogue. Checked at the source now.
+      const bad = firstProblem(validateListing(src))
+      if (bad) return NextResponse.json({ error: bad }, { status: 400 })
+
       const row: Record<string, any> = { seller_user_id: Number(meId), active: true }
       for (const f of PRODUCT_FIELDS) if (src[f] !== undefined) row[f] = src[f]
       const { data, error } = await admin.from("products").insert(row).select().single()
@@ -49,6 +57,11 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
       const src = body?.updates ?? {}
+      // partial: an update touches some fields and leaves the rest, so an
+      // absent field is not a missing one.
+      const badEdit = firstProblem(validateListing(src, { partial: true }))
+      if (badEdit) return NextResponse.json({ error: badEdit }, { status: 400 })
+
       const payload: Record<string, any> = { updated_at: new Date().toISOString() }
       for (const f of PRODUCT_FIELDS) if (src[f] !== undefined) payload[f] = src[f]
       const { data, error } = await admin.from("products").update(payload).eq("id", id).select().single()
