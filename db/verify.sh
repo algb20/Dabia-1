@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════════════════
-# تشغيل سكربتات القاعدة على Postgres مؤقّت، والتحقّق من سلوكها
+# تشغيل سكربتَي القاعدة على Postgres مؤقّت، والتحقّق من سلوكهما
 #
 # ── لماذا ─────────────────────────────────────────────────────────────────
 # These scripts run by hand in the Supabase SQL editor against the live
@@ -127,6 +127,32 @@ fails "صفّ دفع واحد لكل طلب" \
   "insert into public.seller_payouts (order_id, seller_user_id, payee_user_id, amount, reason) values (1,2,1,10,'buyer_refund');"
 fails "قيد الحالة يرفض قيمة غريبة" \
   "insert into public.seller_payouts (order_id, seller_user_id, amount, status) values (99,2,5,'whatever');"
+
+echo ""
+echo "── lock-down-rpcs.sql: ثغرة الخصوصية ──"
+# دالّتان بحِملين، مفتوحتان لـpublic/anon/authenticated كما كانتا في الإنتاج
+q "create function public.dm_list_threads(p_me bigint) returns text language sql as \$\$ select 'x' \$\$;" >/dev/null
+q "create function public.dm_list_threads(p_me bigint, p_limit int) returns text language sql as \$\$ select 'x' \$\$;" >/dev/null
+q "create function public.get_notifications(p_user bigint) returns text language sql as \$\$ select 'x' \$\$;" >/dev/null
+q "grant execute on function public.dm_list_threads(bigint) to public, anon, authenticated;" >/dev/null
+q "grant execute on function public.dm_list_threads(bigint,int) to public, anon, authenticated;" >/dev/null
+q "grant execute on function public.get_notifications(bigint) to public, anon, authenticated;" >/dev/null
+
+want "قبل الإغلاق: anon يستطيع" \
+  "select has_function_privilege('anon','public.dm_list_threads(bigint)','execute')::text;" "true"
+
+if psql -h "$SOCK" -p "$PORT" -U postgres -d "$DB" -v ON_ERROR_STOP=1 -q \
+     -f "$ROOT/db/lock-down-rpcs.sql" >/dev/null 2>&1
+then ok "سكربت الإغلاق ينفَّذ"; else bad "سكربت الإغلاق يفشل"; fi
+
+want "anon مُغلَق" \
+  "select has_function_privilege('anon','public.dm_list_threads(bigint)','execute')::text;" "false"
+want "authenticated مُغلَق" \
+  "select has_function_privilege('authenticated','public.get_notifications(bigint)','execute')::text;" "false"
+want "الحِمل الثاني مُغلَق أيضاً" \
+  "select has_function_privilege('anon','public.dm_list_threads(bigint,int)','execute')::text;" "false"
+want "service_role ما زال يعمل" \
+  "select has_function_privilege('service_role','public.dm_list_threads(bigint)','execute')::text;" "true"
 
 echo ""
 echo "نجح $pass · فشل $fail"
