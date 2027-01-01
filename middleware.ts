@@ -34,9 +34,19 @@ import { isPiRequest } from "@/lib/pi-mode";
 //  else; reading headers inside a page would opt the whole route out of
 //  static rendering for every visitor, Pi or not.
 
+// نطاق التطبيق التجريبي (Testnet): صفحته الأولى هي صفحة الدفعات التجريبية وحدها.
+const TESTNET_HOST = "dabia-testnet.vercel.app";
+
 const OFF_PLATFORM_ROUTES = ["/discover"];
 
 export function middleware(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (path === "/" || path === "/validation-key.txt") {
+    if (request.headers.get("host") !== TESTNET_HOST) return NextResponse.next();
+    const to = request.nextUrl.clone();
+    to.pathname = path === "/" ? "/testnet" : "/api/testnet-pay/key";
+    return NextResponse.rewrite(to);
+  }
   if (!isPiRequest(request.headers)) return NextResponse.next();
 
   const { pathname } = request.nextUrl;
@@ -65,5 +75,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/discover/:path*"],
+  matcher: ["/", "/validation-key.txt", "/discover/:path*"],
 };

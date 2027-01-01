@@ -2,6 +2,7 @@
 import { useTranslation as useDabiaTranslation } from "@/hooks/use-translation"
 import { useRouter } from "next/navigation"
 import { X, ShieldAlert } from "lucide-react"
+import { SELLER_RULES } from "@/lib/dabia/seller-rules"
 
 const SECTIONS: [string, string][] = [
   ["1. Acceptance of Terms",
@@ -30,6 +31,8 @@ const SECTIONS: [string, string][] = [
    "We may update these Terms; continued use constitutes acceptance. These Terms are governed by the applicable laws of the seller's and buyer's jurisdiction to the extent required. Where a mandatory consumer-protection law applies, nothing here limits your statutory rights."],
   ["13. Contact",
    "Questions about these Terms: support@dabia.app"],
+  ["14. Selling Rules",
+   SELLER_RULES.join(" ") + " Sellers must be 18 or older, with a verified Pi account and a Pi Wallet. Listings that break these rules may be removed and the store closed."],
 ]
 
 export default function TermsPage() {

@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { validateListing, firstProblem } from "@/lib/dabia/listing"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { resolveUserId } from "@/lib/dabia/db/resolve-user"
+import { canSell } from "@/lib/dabia/seller-rules"
 
 // حقول المنتج المسموح للبائع كتابتها — قائمة بيضاء صارمة.
 // مُستبعَد عمداً: seller_user_id (من الهوية)، rating/review_count/view_count
@@ -39,6 +40,8 @@ export async function POST(req: NextRequest) {
       // It says nothing about whether the values make sense — so a negative
       // price, negative stock or an "original price" below the price all
       // went straight into the catalogue. Checked at the source now.
+      const { data: seller } = await admin.from("users").select("role, status").eq("id", Number(meId)).maybeSingle()
+      if (!canSell(seller)) return NextResponse.json({ error: "Open your store first, then add products." }, { status: 403 })
       const bad = firstProblem(validateListing(src))
       if (bad) return NextResponse.json({ error: bad }, { status: 400 })
 

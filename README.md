@@ -103,6 +103,8 @@ npm run dev
 | `SUPABASE_SERVICE_ROLE_KEY` | API routes — server only, never client |
 | `PI_API_KEY` | Approving and completing Pi payments |
 | `PI_WALLET_PRIVATE_SEED` | Paying sellers (A2U) |
+| `PI_TESTNET_API_KEY`, `PI_TESTNET_WALLET_SEED` | The Testnet app's five test payments (`/testnet`). Test network only |
+| `PI_TESTNET_VALIDATION_KEY` | Domain check for the Testnet app, if Pi asks for it |
 | `CRON_SECRET` | The payout sweep endpoint |
 
 Without the server keys, API routes return `Not configured` (503). That is

@@ -9,6 +9,7 @@ import { X, Package, Tag, Hash, AlignLeft, CheckCircle2, Loader2, AlertCircle, I
 
 import { Suspense } from "react"
 import SignedOut from "@/components/signed-out"
+import OpenStore from "@/components/open-store"
 
 const CATS = ["Electronics","Fashion","Accessories","Home","Health","Sports","Books","Food","Services","Art","Industrial","Other"]
 const EMOJIS = ["📱","💻","👕","👟","🏠","⌚","🎸","📚","🍕","💄","🔧","🎮","💎","🏋️","🌿","🎯","🖼️","🔋","📷","🎁","🏭","📦"]
@@ -35,7 +36,7 @@ function AddProductInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const editId = searchParams?.get("edit")
-  const { user } = useUserAuth()
+  const { user, applyConfirmed } = useUserAuth()
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoInputRef = useRef<HTMLInputElement>(null)
 
@@ -95,13 +96,7 @@ function AddProductInner() {
     />
   )
   const cfg = ROLE_CONFIG[user.role ?? ""]
-  if (!cfg) return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-background gap-4 px-6 text-center">
-      <Package className="h-12 w-12 text-muted-foreground/30" />
-      <p className="text-sm font-bold">Merchant account required</p>
-      <button onClick={() => router.push("/register")} className="rounded-2xl bg-amber-400 px-6 py-3 text-sm font-bold text-black">Upgrade</button>
-    </div>
-  )
+  if (!cfg) return <OpenStore onOpened={applyConfirmed} />
   if (user.status === "pending") return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background gap-4 px-6 text-center">
       <div className="text-5xl">⏳</div>

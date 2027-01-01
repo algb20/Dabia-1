@@ -4265,7 +4265,9 @@ function ProfileTab() {
     ...(isMerchant ? [
       { label: "Add Product",   icon: <Store className="h-4 w-4" />,        badge: "Merchant",     href: "/products/add" },
       { label: "My Products",   icon: <Layers className="h-4 w-4" />,       badge: "",             href: "/products/my" },
-    ] : []),
+    ] : [
+      { label: "Start Selling", icon: <Store className="h-4 w-4" />,        badge: "Free",         href: "/products/add" },
+    ]),
     ...(profileUser?.emall === "maskmal088@gmail.com" ? [
       { label: "Admin Verification Panel", icon: <ShieldCheck className="h-4 w-4" />, badge: "Admin", href: "/admin" },
     ] : []),

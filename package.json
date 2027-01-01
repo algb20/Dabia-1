@@ -9,7 +9,9 @@
     "start": "next start",
     "test:money": "PI_API_KEY=test-key tsx tests/payment-verification.test.mts",
     "test:limits": "tsx tests/rate-limit.test.mts",
-    "test:trust": "npm run -s test:money && npm run -s test:limits && npm run -s test:escrow && npm run -s test:listing && npm run -s test:payout && npm run -s test:identity && npm run -s test:signin && npm run -s test:catalogue && npm run -s test:demo && npm run -s test:media",
+    "test:trust": "npm run -s test:money && npm run -s test:limits && npm run -s test:escrow && npm run -s test:listing && npm run -s test:payout && npm run -s test:identity && npm run -s test:signin && npm run -s test:catalogue && npm run -s test:demo && npm run -s test:media && npm run -s test:seller && npm run -s test:testnet",
+    "test:testnet": "PI_API_KEY=main-key PI_TESTNET_API_KEY=test-key tsx tests/testnet-pay.test.mts",
+    "test:seller": "PI_API_KEY=test-key SUPABASE_SERVICE_ROLE_KEY=test-key tsx tests/seller.test.mts",
     "test:identity": "tsx tests/identity.test.mts",
     "test:catalogue": "tsx tests/catalogue-pages.test.mts",
     "test:media": "PI_API_KEY=test-key SUPABASE_SERVICE_ROLE_KEY=test-key tsx tests/media.test.mts",
@@ -20,6 +22,7 @@
     "test:payout": "tsx tests/payout-safety.test.mts"
   },
   "dependencies": {
+    "@stellar/stellar-base": "15.0.0",
     "@supabase/supabase-js": "^2.49.4",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^1.3.1",

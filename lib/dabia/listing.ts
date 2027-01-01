@@ -19,6 +19,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { MAX_PHOTOS } from "./media"
+import { ruleProblem } from "./seller-rules"
 
 /** أقصى سعر معقول بـ Pi — يمنع الخطأ المطبعي لا التسعير الجادّ. */
 export const MAX_PI_PRICE = 1_000_000
@@ -59,6 +60,12 @@ export function validateListing(
   // ── الوصف: اختياري، لكن بحدّ ──
   if (has("description") && typeof src.description === "string" && src.description.length > MAX_DESCRIPTION) {
     problems.push({ field: "description", message: `Keep the description under ${MAX_DESCRIPTION} characters.` })
+  }
+
+  // ── شروط Pi: الدفع بـ Pi وحده، بلا روابط خارجية ولا سلع ممنوعة ──
+  for (const f of ["name", "description", "deal_label", "seller_name"]) {
+    const broken = typeof src[f] === "string" ? ruleProblem(src[f] as string) : null
+    if (broken) { problems.push({ field: f, message: broken }); break }
   }
 
   // ── السعر ──

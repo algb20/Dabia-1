@@ -210,6 +210,16 @@ export function useUserAuth() {
     })
   }, [])
 
+  // ── ما أكّده الخادم (مثل فتح المتجر) يُعرض فوراً دون إعادة الدخول ──
+  const applyConfirmed = useCallback((patch: Partial<DBUser>) => {
+    setUser(prev => {
+      if (!prev) return prev
+      const next = { ...prev, ...patch }
+      saveCache(next)
+      return next
+    })
+  }, [])
+
   // ── تسجيل الخروج ──────────────────────────────────────────────────────
   const logout = useCallback(async () => {
     try {
@@ -224,7 +234,7 @@ export function useUserAuth() {
 
   return {
     user, loading, error,
-    loginWithPi, loginWithPiToken, logout, updateProfile, saveProduct,
+    loginWithPi, loginWithPiToken, logout, updateProfile, applyConfirmed, saveProduct,
     isLoggedIn:          !!user,
     isBuyer:             user?.role === 'buyer',
     isMerchant:          ['merchant','company','factory','agent','service_provider','partner'].includes(user?.role ?? ''),
