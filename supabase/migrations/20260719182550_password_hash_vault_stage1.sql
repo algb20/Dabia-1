@@ -1,0 +1,3 @@
+-- Already applied to Dabia on 2026-07-19, before this folder existed.
+-- This file only holds its place so the history matches; the SQL itself is in
+-- Supabase: Database > Migrations > 20260719182550.
