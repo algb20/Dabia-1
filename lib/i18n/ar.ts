@@ -45,6 +45,7 @@ export const AR: Record<string, string> = {
   "The only seller listing this": "البائع الوحيد لهذا المنتج",
   "No other seller has listed it yet, so there is nothing to compare against": "لم يعرضه بائع آخر بعد، فلا سعر للمقارنة",
   "Whichever offer you pick, the payment is held until you confirm the item arrived. If it never does, the money comes back to you.": "أيّاً كان العرض الذي تختاره، تبقى الدفعة محجوزة حتى تؤكّد الوصول. وإن لم يصل المنتج يعود المال إليك.",
+  "Demo product": "منتج تجريبي", "Shown as an example. It is not for sale.": "معروض كمثال فقط، وليس للبيع.",
   "Similar Products": "منتجات مشابهة", "More Products": "منتجات أخرى", "Could not load products.": "تعذّر تحميل المنتجات.", "Try Again": "إعادة المحاولة", "Protected by escrow": "محميّ بالضمان", "Buy Now with Pi": "اشترِ الآن بـPi", "Sign in to buy": "سجّل الدخول للشراء",
   "Your rating": "تقييمك", "Submit Rating": "إرسال التقييم", "No reviews yet — be the first to rate this product.": "لا تقييمات بعد — كن أوّل من يقيّم هذا المنتج.",
   "Escrow": "ضمان", "Checkout": "إتمام الشراء", "Shipping details": "بيانات الشحن", "Shipping": "الشحن", "Arranged with seller": "يُتّفق عليه مع البائع",

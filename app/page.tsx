@@ -5,7 +5,7 @@ import { createPortal } from "react-dom"
 import Link from "next/link"
 import useSWR, { mutate } from "swr"
 import useSWRInfinite from "swr/infinite"
-import { mergePages } from "@/lib/dabia/catalogue"
+import { isDemoListing, mergePages } from "@/lib/dabia/catalogue"
 import { useUserAuth, requestBrowserGeo, geoAlreadyAsked } from "@/hooks/use-user-auth"
 import { setPiAccessToken } from "@/lib/dabia/auth-headers"
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
@@ -29,6 +29,7 @@ import {
   ArrowRight, ShieldCheck, Store, LayoutGrid, Hexagon, Package,
   Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
   MapPin, Navigation, ChevronDown, Download, Gavel,
+  Info,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -1476,6 +1477,16 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
           <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/30 py-3.5 flex items-center justify-center gap-2">
             <CheckCheck className="h-5 w-5 text-emerald-400" />
             <p className="text-sm font-bold text-emerald-400">Order Confirmed!</p>
+          </div>
+        ) : isDemoListing(p.sellerUserId, p.seller) ? (
+          // الخادم يرفض الموافقة على دفع هذه المنتجات أيضاً (api/dabia/payments).
+          <div role="note" className="flex items-center gap-3 rounded-2xl border border-border bg-secondary/40 px-4 py-3">
+            <Info className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">Demo product</p>
+              <p className="text-[11px] text-muted-foreground">Shown as an example. It is not for sale.</p>
+            </div>
+            <span className="shrink-0 text-[14px] font-black text-amber-400">{fmtPi(activeOffer.price)}</span>
           </div>
         ) : (
           <>

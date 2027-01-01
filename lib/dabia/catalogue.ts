@@ -10,3 +10,11 @@ export function mergePages<T extends { id: number; name: string; price: number; 
     return seeds.has(k) ? false : (seeds.add(k), true)
   })
 }
+
+// منتجات البذور الستة: متاجرها أسماء فقط بلا حساب، فلا أحد يشحن ولا أحد يُدفع له.
+// تبقى معروضة ولا تُشترى. الشرطان معاً: بائع حقيقي قد يسمّي متجره TechStore، ومنتج
+// حقيقي قديم قد يكون بلا حساب مرتبط — ولا يُوقف أيّ منهما.
+const DEMO_STORES = new Set(["TechStore", "SportGear", "HomeStore", "FashionHub"])
+export function isDemoListing(sellerUserId: string | number | null | undefined, sellerName: string | null | undefined): boolean {
+  return !sellerUserId && DEMO_STORES.has((sellerName ?? "").trim())
+}

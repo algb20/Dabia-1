@@ -4,6 +4,7 @@ import {
   piUidFromToken, getPiPayment, approvePiPayment, completePiPayment,
   piConfigured, AMOUNT_EPSILON, type PiPayment,
 } from "@/lib/dabia/pi-platform"
+import { isDemoListing } from "@/lib/dabia/catalogue"
 import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -33,12 +34,15 @@ import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/da
  * is the direct case — asking Pi for less than the item the metadata names.
  *
  * Returns null when the product cannot be priced, which fails the approval
- * closed rather than open.
+ * closed rather than open. Returns "demo" for a seed listing: nobody is behind
+ * it to ship, so it is refused here, before Pi charges anything. The orders
+ * route deliberately does not repeat the check — by then the buyer has paid,
+ * and refusing the order would only lose their record of it.
  */
 async function expectedAmount(
   admin: ReturnType<typeof getAdminClient>,
   metadata: Record<string, unknown> | undefined,
-): Promise<number | null> {
+): Promise<number | "demo" | null> {
   if (!admin || !metadata) return null
 
   const productId = metadata.productId
@@ -49,12 +53,13 @@ async function expectedAmount(
 
   const { data, error } = await admin
     .from("products")
-    .select("price, active")
+    .select("price, active, seller_user_id, seller_name")
     .eq("id", productId)
     .maybeSingle()
 
   if (error || !data) return null
   if (data.active === false) return null
+  if (isDemoListing(data.seller_user_id, data.seller_name)) return "demo"
 
   const price = Number(data.price)
   if (!Number.isFinite(price) || price < 0) return null
@@ -156,6 +161,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           { ok: false, error: "Could not price this order. Payment not approved." },
           { status: 422 },
+        )
+      }
+
+      if (required === "demo") {
+        return NextResponse.json(
+          { ok: false, error: "This is a demo product and cannot be bought. You have not been charged." },
+          { status: 409 },
         )
       }
 
