@@ -9,7 +9,8 @@
     "start": "next start",
     "test:money": "PI_API_KEY=test-key tsx tests/payment-verification.test.mts",
     "test:limits": "tsx tests/rate-limit.test.mts",
-    "test:trust": "npm run test:money && npm run test:limits"
+    "test:trust": "npm run test:money && npm run test:limits && npm run test:escrow",
+    "test:escrow": "tsx tests/escrow-deadlines.test.mts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.4",

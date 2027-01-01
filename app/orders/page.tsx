@@ -6,6 +6,7 @@ import { useUserAuth } from "@/hooks/use-user-auth"
 import { getOrdersByBuyer, confirmOrderReceived, openDispute, getDisputeForOrder, type DBOrder, type DBDispute } from "@/lib/dabia/db"
 import { X, Loader2, Package, CheckCircle2, Truck, Clock, MapPin, Copy, ChevronDown, ShieldCheck, AlertTriangle } from "lucide-react"
 import SignedOut from "@/components/signed-out"
+import { escrowVerdict, escrowCountdown, ESCROW_DAYS } from "@/lib/dabia/escrow"
 
 const DISPUTE_REASONS = ["Item not received", "Item not as described", "Damaged / defective", "Wrong item sent", "Other"]
 const DISPUTE_STYLE: Record<string, string> = {
@@ -163,6 +164,33 @@ function OrderCard({ order, buyerId, onConfirm }: { order: DBOrder; buyerId: str
                 : <>This order predates escrow, so no hold is recorded against it.</>}
             </p>
           </div>
+
+          {/* ── الساعة، معروضة ──────────────────────────────────────────────
+              A deadline the buyer cannot see is not a guarantee, it is a
+              surprise. Both clocks are shown: the one after which an
+              unconfirmed delivery releases to the seller, and the one after
+              which an unshipped order refunds. */}
+          {order.escrow_status === "held" && (() => {
+            const v = escrowVerdict(order as any, Date.now())
+            const left = escrowCountdown(v, Date.now())
+            if (!left) return null
+            const refunding = v.reason.includes("dispatch")
+            return (
+              <div className="flex items-start gap-2 rounded-xl border border-border p-2.5">
+                <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  {refunding ? (
+                    <>If the seller has not shipped within {ESCROW_DAYS.shipWindow} days of your
+                      order, you are refunded automatically. <b className="text-foreground">{left}</b>.</>
+                  ) : (
+                    <>Confirm or open a dispute within {ESCROW_DAYS.confirmWindow} days of delivery,
+                      or the payment releases to the seller automatically.
+                      {" "}<b className="text-foreground">{left}</b>.</>
+                  )}
+                </p>
+              </div>
+            )
+          })()}
 
           {order.pi_tx_id && <p className="text-[10px] text-muted-foreground font-mono truncate">Pi Tx: {order.pi_tx_id}</p>}
 

@@ -37,6 +37,8 @@
 // payouts at runtime without failing the build.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
+import type { SupabaseClient } from "@supabase/supabase-js"
+import { escrowVerdict } from "@/lib/dabia/escrow"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piConfigured } from "@/lib/dabia/pi-platform"
 
@@ -53,6 +55,8 @@ const CRON_SECRET = process.env.CRON_SECRET
  * hourly (and lower this) on Pro, where payouts settle within the hour.
  */
 const BATCH = 40
+/** أقصى عدد طلبات محجوزة تُفحص في التشغيلة الواحدة. */
+const SWEEP_BATCH = 200
 
 /** A payout that has failed this many times stops being retried automatically. */
 const MAX_ATTEMPTS = 5
@@ -73,6 +77,78 @@ function authorised(req: NextRequest): boolean {
   return header === `Bearer ${CRON_SECRET}`
 }
 
+// ── حسم الضمان المنتهية مهلته ──────────────────────────────────────────────
+//
+// The escrow had no deadlines, which left two states that never resolve: a
+// buyer who never confirms means the seller is never paid, and a seller who
+// never ships leaves the buyer's money held with no way back. The rules live
+// in lib/dabia/escrow.ts and are tested there; this applies them.
+//
+// Each order is claimed with a compare-and-set on escrow_status before
+// anything else happens to it, so two overlapping runs cannot both settle
+// the same order.
+async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; refunded: number; errors: number }> {
+  const out = { released: 0, refunded: 0, errors: 0 }
+
+  const { data: held } = await admin
+    .from("orders")
+    .select("id, seller_user_id, total_price, escrow_status, status, created_at, status_history")
+    .eq("escrow_status", "held")
+    .order("created_at", { ascending: true })
+    .limit(SWEEP_BATCH)
+
+  if (!held?.length) return out
+
+  // One query for every dispute in the batch rather than one per order.
+  const { data: disputes } = await admin
+    .from("order_disputes")
+    .select("order_id")
+    .eq("status", "open")
+    .in("order_id", held.map((o: any) => o.id))
+  const disputed = new Set((disputes ?? []).map((d: any) => d.order_id))
+
+  const now = Date.now()
+
+  for (const order of held) {
+    const verdict = escrowVerdict(
+      { ...order, has_open_dispute: disputed.has(order.id) },
+      now,
+    )
+    if (verdict.action === "hold") continue
+
+    const next = verdict.action === "release" ? "released" : "refunded"
+
+    // For a release the seller must be owed the money before it reads as
+    // released, for the same reason confirmReceived queues first: otherwise
+    // there is a window where the money is gone and no row says to whom.
+    if (verdict.action === "release") {
+      const { error: qErr } = await admin.from("seller_payouts").insert({
+        order_id:       order.id,
+        seller_user_id: order.seller_user_id,
+        amount:         order.total_price,
+        status:         "pending",
+        reason:         "escrow_auto_release",
+      })
+      if (qErr) { out.errors++; continue }
+    }
+
+    const { data: claimed, error } = await admin.from("orders").update({
+      escrow_status:     next,
+      escrow_released_at: new Date().toISOString(),
+      status:            verdict.action === "refund" ? "cancelled" : "delivered",
+      tracking_note:     verdict.action === "release"
+        ? `Released automatically: ${verdict.reason}`
+        : `Refunded automatically: ${verdict.reason}`,
+      updated_at:        new Date().toISOString(),
+    }).eq("id", order.id).eq("escrow_status", "held").select("id").maybeSingle()
+
+    if (error || !claimed) { out.errors++; continue }
+    if (verdict.action === "release") out.released++; else out.refunded++
+  }
+
+  return out
+}
+
 export async function GET(req: NextRequest) {
   if (!authorised(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 })
@@ -80,6 +156,10 @@ export async function GET(req: NextRequest) {
 
   const admin = getAdminClient()
   if (!admin) return NextResponse.json({ ok: false, error: "Not configured" }, { status: 503 })
+
+  // Settle expired escrow before draining, so anything that came due today
+  // is in the queue this run rather than waiting another day.
+  const swept = await sweepEscrow(admin)
 
   const { data: pending, error } = await admin
     .from("seller_payouts")
