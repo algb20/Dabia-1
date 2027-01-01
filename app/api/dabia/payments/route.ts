@@ -67,6 +67,19 @@ async function expectedAmount(
   return price * quantity
 }
 
+/** True once the escrow columns and the payout queue exist. Only a success is
+ *  remembered, so checkout opens by itself when the database is set up. */
+let ordersSeenReady = false
+async function ordersReady(admin: NonNullable<ReturnType<typeof getAdminClient>>): Promise<boolean> {
+  if (ordersSeenReady) return true
+  const [orders, payouts] = await Promise.all([
+    admin.from("orders").select("escrow_status, pi_payment_id").limit(1),
+    admin.from("seller_payouts").select("id").limit(1),
+  ])
+  ordersSeenReady = !orders.error && !payouts.error
+  return ordersSeenReady
+}
+
 export async function POST(req: NextRequest) {
   try {
     // Before anything else, including authentication. Verifying a Pi token
@@ -180,6 +193,16 @@ export async function POST(req: NextRequest) {
             error: `Payment amount does not cover this order (expected ${required}π).`,
           },
           { status: 422 },
+        )
+      }
+
+      // Approving lets Pi take the money. If the order could not be saved or the
+      // seller's payout queued afterwards, the buyer would pay for nothing, so
+      // the tables both steps need are checked while declining is still free.
+      if (!(await ordersReady(admin))) {
+        return NextResponse.json(
+          { ok: false, error: "Checkout is not open yet. You have not been charged." },
+          { status: 503 },
         )
       }
 

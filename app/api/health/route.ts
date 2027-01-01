@@ -70,12 +70,19 @@ export async function GET(req: NextRequest) {
   const database = await checkDatabase()
   const piPayments = await checkPi()
 
-  const ok = database.ok && piPayments.ok
+  const admin = getAdminClient()
+  const missing = admin ? (await Promise.all([
+    admin.from("orders").select("escrow_status, pi_payment_id").limit(1),
+    admin.from("seller_payouts").select("id").limit(1),
+  ])).some(r => r.error) : true
+  const escrow: Check = missing ? { ok: false, detail: "escrow tables are not set up; checkout is closed" } : { ok: true }
+
+  const ok = database.ok && piPayments.ok && escrow.ok
 
   return NextResponse.json(
     {
       ok,
-      checks: { database, piPayments },
+      checks: { database, piPayments, escrow },
       // Which surface answered, and whether the Pi gating recognised it.
       // PiNet is a reverse proxy rather than a Vercel domain, so the Host we
       // receive is the .vercel.app one even for a Pioneer on pinet.com; this
