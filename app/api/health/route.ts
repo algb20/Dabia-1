@@ -46,11 +46,29 @@ async function checkDatabase(): Promise<Check> {
   }
 }
 
+// وجود المفتاح لا يثبت صحّته: مفتاح تطبيق محذوف يمرّ هنا ثم يفشل أول دفع.
+// يُسأل Pi نفسه بقراءة لا تغيّر شيئاً، وتُحفظ النتيجة دقيقة لأن المسار عامّ.
+let piSeen: { at: number; check: Check } | null = null
+async function checkPi(): Promise<Check> {
+  const key = process.env.PI_API_KEY
+  if (!key) return { ok: false, detail: "PI_API_KEY is not set" }
+  if (piSeen && Date.now() - piSeen.at < 60_000) return piSeen.check
+  let check: Check
+  try {
+    const res = await fetch("https://api.minepi.com/v2/payments/incomplete_server_payments", {
+      headers: { Authorization: `Key ${key}` }, cache: "no-store", signal: AbortSignal.timeout(6_000),
+    })
+    check = res.ok ? { ok: true } : { ok: false, detail: res.status === 401 || res.status === 403 ? "Pi rejected PI_API_KEY" : `Pi answered ${res.status}` }
+  } catch {
+    check = { ok: false, detail: "Pi did not answer" }
+  }
+  piSeen = { at: Date.now(), check }
+  return check
+}
+
 export async function GET(req: NextRequest) {
   const database = await checkDatabase()
-  const piPayments: Check = process.env.PI_API_KEY
-    ? { ok: true }
-    : { ok: false, detail: "PI_API_KEY is not set" }
+  const piPayments = await checkPi()
 
   const ok = database.ok && piPayments.ok
 
