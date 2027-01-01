@@ -917,8 +917,34 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
     // trusts. pi_payment_id is the one that matters: without it the server
     // refuses to create the order at all.
     const finalize = async (piPaymentId: string, piTxId?: string) => {
+      // Pi already has the money by the time this runs, so a transient failure
+      // here is the difference between a buyer with an order and a buyer with
+      // a reference number. Most of what fails here fails once — a dropped
+      // request, a cold lambda, a rate gate that clears in a second — so it is
+      // worth two more tries before telling them it did not work.
+      //
+      // Retrying is safe because the orders route rejects a duplicate
+      // pi_payment_id (unique index, handled as 23505), so a retry after a
+      // response that was lost in transit cannot create a second order.
+      const attempt = async <T,>(fn: () => Promise<T>): Promise<T> => {
+        let last: unknown
+        for (let i = 0; i < 3; i++) {
+          try { return await fn() } catch (err) {
+            last = err
+            // "already been used for another order" is the server refusing a
+            // duplicate pi_payment_id — which on a retry means the previous
+            // attempt actually succeeded and only its response was lost.
+            // Retrying that is pointless and showing it as an error would tell
+            // the buyer their order failed when it exists. Stop and let the
+            // caller recover it.
+            if (i > 0 && /already been used/i.test(String((err as Error)?.message ?? ""))) break
+            if (i < 2) await new Promise(r => setTimeout(r, 900 * (i + 1)))
+          }
+        }
+        throw last
+      }
       try {
-        const order = await createOrder({
+        const order = await attempt(() => createOrder({
           user_id:        buyerUser.id!,
           product_id:     String(p.id),
           product_name:   p.name,
@@ -937,7 +963,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
           shipping_address: `${co.recipient_name}, ${co.ship_address}, ${co.ship_city}, ${co.ship_country}${co.ship_postal ? " " + co.ship_postal : ""} — ${co.recipient_phone}`,
           pi_payment_id:  piPaymentId,
           pi_tx_id:       piTxId,
-        })
+        }))
         if (!order) throw new Error("The order was not created")
 
         await addWalletTransaction({
@@ -953,6 +979,23 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
         setShowCheckout(false)
         setDone(true)
       } catch (e) {
+        // A duplicate means the order is already there from an attempt whose
+        // response we lost. Find it and show the success screen it earned,
+        // rather than an error for something that worked.
+        if (/already been used/i.test(String((e as Error)?.message ?? ""))) {
+          try {
+            const mine = await getOrdersByBuyer(String(buyerUser.id))
+            const found = mine.find(o => o.pi_payment_id === piPaymentId)
+            if (found) {
+              setPlacedOrder(found)
+              setShowCheckout(false)
+              setDone(true)
+              setPaying(false)
+              return
+            }
+          } catch { /* سقط إلى الرسالة أدناه */ }
+        }
+
         // This used to swallow the error and show the success screen anyway.
         // The buyer had paid, had no order, and had been told it worked —
         // the worst of the three possible outcomes. Show what happened and

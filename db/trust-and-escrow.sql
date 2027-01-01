@@ -276,3 +276,35 @@ commit;
 -- StellarTomlResolver الذي يجلب stellar.toml من نطاق خارجي. مسارنا
 -- (createPayment/submitPayment/completePayment) لا يمرّ به إطلاقاً.
 -- ═══════════════════════════════════════════════════════════════════════════
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- سجلّ المدفوعات الواردة المكتملة
+--
+-- Pi takes the buyer's money at completion. The order is created by a
+-- separate call right after, and that call can fail — a dropped connection,
+-- a closed app, a rate limit. The buyer was then shown "quote this reference
+-- to support", but nothing on the server knew the payment existed at all, so
+-- there was nothing for support to look up and no way to find an orphaned
+-- payment other than reconciling Pi's dashboard by hand.
+--
+-- One row is written the moment Pi confirms the money moved, before the order
+-- is attempted. An orphan is then simply a row here whose pi_payment_id
+-- appears in no order.
+-- ═══════════════════════════════════════════════════════════════════════
+create table if not exists public.pi_payments_in (
+  pi_payment_id text primary key,
+  pi_uid        text,
+  amount        numeric(20, 7),
+  txid          text,
+  created_at    timestamptz not null default now()
+);
+
+alter table public.pi_payments_in enable row level security;
+-- لا سياسات: لا يُقرأ ولا يُكتب إلا من الخادم بمفتاح الخدمة. مقصود.
+
+-- الأيتام: دفعة مكتملة بلا طلب.
+create or replace view public.orphaned_payments as
+  select p.pi_payment_id, p.pi_uid, p.amount, p.created_at
+  from public.pi_payments_in p
+  left join public.orders o on o.pi_payment_id = p.pi_payment_id
+  where o.id is null;

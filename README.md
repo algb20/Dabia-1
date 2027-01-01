@@ -22,7 +22,7 @@ States, deadlines, and what happens when nobody acts:
 
 | State | Who moves it | If nobody does |
 |---|---|---|
-| Paid | Pi confirms the payment server-side before the order row exists | No order is created |
+| Paid | Pi confirms the payment server-side before the order row exists | No order is created, and the payment is logged so it cannot go missing |
 | Held | — | Clock starts |
 | Shipped | Seller marks it | **10 days** from order → buyer is refunded automatically |
 | Delivered | Seller marks it | — |

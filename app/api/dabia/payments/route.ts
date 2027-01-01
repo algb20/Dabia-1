@@ -187,6 +187,29 @@ export async function POST(req: NextRequest) {
       }
 
       const { ok, data } = await completePiPayment(paymentId, txid)
+
+      // Pi has the money now. The order is created by a separate call that can
+      // fail, and until this row existed nothing on the server knew the
+      // payment had happened — so the "quote this reference to support"
+      // message pointed at nothing anyone could look up. Recorded before the
+      // order is attempted, an orphan is just a row here with no order.
+      //
+      // Never let this break the completion it records: the payment is real
+      // whether or not the log succeeds.
+      if (ok) {
+        try {
+          const admin = getAdminClient()
+          if (admin) {
+            await admin.from("pi_payments_in").upsert({
+              pi_payment_id: paymentId,
+              pi_uid:        payment.user_uid ?? null,
+              amount:        Number(payment.amount) || null,
+              txid,
+            }, { onConflict: "pi_payment_id" })
+          }
+        } catch { /* مقصود */ }
+      }
+
       return NextResponse.json({ ok, data }, { status: ok ? 200 : 502 })
     }
 
