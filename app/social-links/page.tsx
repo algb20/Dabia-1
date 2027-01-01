@@ -16,7 +16,6 @@ export default function SocialLinksPage() {
   const [telegram,  setTelegram]  = useState({ url: "", enabled: false })
   const [instagram, setInstagram] = useState({ url: "", enabled: false })
   const [x,         setX]         = useState({ url: "", enabled: false })
-  const [emailPublic, setEmailPublic] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved,  setSaved]  = useState(false)
   const [error,  setError]  = useState("")
@@ -26,7 +25,6 @@ export default function SocialLinksPage() {
     if (user.social_links.telegram)  setTelegram(user.social_links.telegram)
     if (user.social_links.instagram) setInstagram(user.social_links.instagram)
     if (user.social_links.x)         setX(user.social_links.x)
-    if (user.social_links.email_public) setEmailPublic(!!user.social_links.email_public.enabled)
   }, [user])
 
   if (!user) return (
@@ -54,7 +52,6 @@ export default function SocialLinksPage() {
           telegram:  { ...telegram,  url: safeUrl(telegram.url)  },
           instagram: { ...instagram, url: safeUrl(instagram.url) },
           x:         { ...x,         url: safeUrl(x.url)         },
-          email_public: { enabled: emailPublic },
         },
       })
       setSaved(true)
@@ -117,24 +114,6 @@ export default function SocialLinksPage() {
             </p>
           </div>
         ))}
-
-        {/* خصوصية الإيميل — تحكم منفصل وصريح */}
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Mail className="h-4 w-4 text-amber-400" />
-              <p className="text-sm font-bold">Show Email Publicly</p>
-            </div>
-            <button onClick={() => setEmailPublic(v => !v)}
-              className={`relative h-6 w-11 rounded-full transition-colors ${emailPublic ? "bg-amber-400" : "bg-border"}`}>
-              <div className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${emailPublic ? "translate-x-5" : "translate-x-0.5"}`} />
-            </button>
-          </div>
-          <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-            {emailPublic ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
-            {emailPublic ? "Your email is visible to other users" : "Your email stays private"}
-          </p>
-        </div>
       </div>
     </div>
   )

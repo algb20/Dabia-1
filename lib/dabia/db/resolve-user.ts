@@ -9,8 +9,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import type { NextRequest } from "next/server"
 import type { SupabaseClient } from "@supabase/supabase-js"
-
-const PI_API_BASE = "https://api.minepi.com/v2"
+import { piMeFromToken } from "@/lib/dabia/pi-platform"
+import { pickAccount, linkedAccountIds } from "@/lib/dabia/identity"
 
 export async function resolveUserId(
   req: NextRequest,
@@ -29,18 +29,35 @@ export async function resolveUserId(
   }
 
   if (piToken) {
-    try {
-      const res = await fetch(`${PI_API_BASE}/me`, { headers: { Authorization: `Bearer ${piToken}` } })
-      if (res.ok) {
-        const me = await res.json()
-        const uid = me?.uid
-        if (uid) {
-          const { data } = await admin.from("users").select("id").eq("pi_uid", String(uid)).maybeSingle()
-          if (data?.id != null) return String(data.id)
-        }
-      }
-    } catch { /* فشل التحقق من Pi → مجهول */ }
+    const me = await piMeFromToken(piToken)
+    if (me) {
+      const { data } = await admin.from("users").select("id").eq("pi_uid", me.uid)
+      const account = pickAccount(data)
+      if (account) return String(account.id)
+    }
   }
 
   return null
+}
+
+/**
+ * كل حسابات المُستدعي: حسابه الحالي + أيّ صفّ آخر يُثبت رمز Pi أنّه له.
+ * للملكية على المحتوى (منشور، تعليق) فقط — لا للمال: الطلبات والمحفظة
+ * تبقى على حساب واحد بعينه.
+ */
+export async function resolveOwnedIds(
+  req: NextRequest,
+  admin: SupabaseClient,
+  meId: string,
+): Promise<Set<string>> {
+  const ids = new Set<string>([meId])
+  const me = await piMeFromToken(req.headers.get("X-Pi-Token") ?? "")
+  if (!me) return ids
+
+  const byUid = await admin.from("users").select("id, pi_uid, username").eq("pi_uid", me.uid)
+  const byName = me.username
+    ? await admin.from("users").select("id, pi_uid, username").eq("username", me.username)
+    : { data: [] as any[] }
+  for (const id of linkedAccountIds([...(byUid.data ?? []), ...(byName.data ?? [])], me.uid, me.username)) ids.add(id)
+  return ids
 }

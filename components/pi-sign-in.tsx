@@ -21,6 +21,7 @@ import { useUserAuth } from "@/hooks/use-user-auth"
 import { usePiNetworkAuthentication } from "@/hooks/use-pi-network-authentication"
 import { getUserByPiUid } from "@/lib/dabia/db"
 import { isInsidePiBrowser, openInPiBrowser } from "@/lib/pi-browser"
+import { startPiSignIn } from "@/lib/pi-oauth"
 import { X, Loader2, AlertCircle, ArrowRight, CheckCircle2, ShieldCheck, Wallet, UserCheck } from "lucide-react"
 
 export default function PiSignIn({ mode }: { mode: "signin" | "create" }) {
@@ -42,6 +43,8 @@ export default function PiSignIn({ mode }: { mode: "signin" | "create" }) {
   }, [piUser?.uid])
 
   const handlePiLogin = async () => {
+    // خارج Pi Browser لا يعمل الـSDK؛ الدخول يمرّ عبر صفحة Pi نفسها ثم يعود.
+    if (inPi === false) { setPiLoading(true); startPiSignIn(); return }
     setPiLoading(true); setError("")
     try {
       await loginWithPi()
@@ -122,7 +125,7 @@ export default function PiSignIn({ mode }: { mode: "signin" | "create" }) {
         {inPi === false && (
           <div className="space-y-2 rounded-2xl border border-dashed border-border p-3">
             <p className="text-[12px] leading-relaxed text-muted-foreground">
-              Pi sign-in runs inside <span className="font-semibold text-foreground">Pi Browser</span>. Open Dabia there to sign in, buy and sell.
+              You can sign in here, but paying with Pi needs <span className="font-semibold text-foreground">Pi Browser</span>, where your wallet is.
             </p>
             <button onClick={() => openInPiBrowser(window.location.origin)}
               className="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 py-2.5 text-[12px] font-bold text-amber-400 active:scale-95">

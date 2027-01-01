@@ -72,7 +72,7 @@ function OrderCard({ order, buyerId, onConfirm }: { order: DBOrder; buyerId: str
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-bold">{order.product_name || "Product"}</p>
-            <p className="text-[11px] text-muted-foreground">Qty {order.quantity ?? 1} · {new Date(order.created_at!).toLocaleDateString()}</p>
+            <p className="text-[11px] text-muted-foreground">{`Qty ${order.quantity ?? 1}`} · {new Date(order.created_at!).toLocaleDateString()}</p>
           </div>
           <div className="text-right shrink-0">
             <p className="text-amber-400 font-black">{order.total_price}π</p>
@@ -277,7 +277,7 @@ export default function OrdersPage() {
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-border bg-background/95 px-4 py-3 pt-safe backdrop-blur">
         <button onClick={() => router.back()} className="flex h-9 w-9 items-center justify-center rounded-xl border border-border active:scale-95"><X className="h-4 w-4" /></button>
         <p className="text-sm font-black flex-1">My Orders</p>
-        <span className="text-[11px] text-muted-foreground">{orders.length} order{orders.length === 1 ? "" : "s"}</span>
+        <span className="text-[11px] text-muted-foreground">{`${orders.length} order${orders.length === 1 ? "" : "s"}`}</span>
       </header>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-20">

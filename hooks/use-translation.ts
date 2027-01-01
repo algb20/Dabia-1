@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
+import { translateAr } from '@/lib/i18n/ar'
 
 // ═══════════════════════════════════════════════════════════════════════════
 // محرّك ترجمة عالمي واحد لكل التطبيق — Google Translate مباشرة، بدون مفتاح.
@@ -14,7 +15,23 @@ import { useState, useEffect, useCallback } from 'react'
 
 export type Lang = string
 const KEY = 'dabia_lang'
-const CACHE_PREFIX = 'dabia_dom_trans_'
+// v2: النسخة الأولى حفظت على الأجهزة ترجمات مشوّهة، ولن يُصلحها قاموس أفضل ما
+// دامت تُقرأ من الكاش. المفاتيح القديمة تُحذف عند البدء.
+const CACHE_PREFIX = 'dabia_dom_trans_v2_'
+const OLD_CACHE = /^dabia_dom_trans_(?!v2_)/
+
+// أسماء لا تُترجم في أي لغة.
+const BRANDS = new Set(['Dabia', 'π NET', 'Pi', 'Pi Network', 'Pi Browser', 'Dabia ·'])
+
+// ما نعرف ترجمته يقيناً، قبل الكاش وقبل المترجم الآلي. null = لا نعرف.
+function known(text: string, lang: string): string | null {
+  if (BRANDS.has(text.trim())) return text
+  return lang === 'ar' ? translateAr(text) : null
+}
+
+// المترجم الآلي يُعرّب اسم التطبيق داخل الجمل («الدابيا»)؛ نُعيده كما هو.
+const restoreBrand = (original: string, out: string): string =>
+  original.includes('Dabia') ? out.replace(/(ال)?[دضظ]ا?بيا/g, 'Dabia') : out
 
 export const LANGUAGES = [
   {code:'en',name:'English',flag:'🇬🇧'},
@@ -73,7 +90,9 @@ const RTL_CODES = ['ar','he','fa','ur']
 const SKIP_TAGS = new Set(['SCRIPT','STYLE','NOSCRIPT','svg','SVG','path','PATH','INPUT','TEXTAREA'])
 
 // ── ترجمة دفعة نصوص عبر Google Translate (مجاني، بدون مفتاح) ────────────────
-async function translateBatch(texts: string[], target: string): Promise<string[]> {
+// null لكل نصّ لم تصل ترجمته: لا يُحفظ في الكاش، فيُعاد طلبه لاحقاً. إرجاع الأصل
+// هنا كان يُثبّت الإنجليزية على الجهاز إلى الأبد بعد أوّل انقطاع شبكة.
+async function translateBatch(texts: string[], target: string): Promise<Array<string | null>> {
   if (target === 'en' || texts.length === 0) return texts
   try {
     const joined = texts.map((t, i) => `§${i}§${t}`).join('\n')
@@ -81,16 +100,16 @@ async function translateBatch(texts: string[], target: string): Promise<string[]
       `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${target}&dt=t&q=${encodeURIComponent(joined)}`
     )
     const data = await res.json()
-    const translatedJoined: string = data[0]?.map((x: any[]) => x[0]).join('') || joined
+    const translatedJoined: string = data[0]?.map((x: any[]) => x[0]).join('') || ''
     const lines = translatedJoined.split('\n')
     const result: string[] = new Array(texts.length).fill('')
     for (const line of lines) {
       const m = line.match(/§(\d+)§(.*)/s)
       if (m) result[parseInt(m[1])] = m[2]
     }
-    return result.map((r, i) => r || texts[i])
+    return result.map(r => r || null)
   } catch {
-    return texts
+    return texts.map(() => null)
   }
 }
 
@@ -138,6 +157,7 @@ const engine = {
       }
       if (node.nodeType === Node.ELEMENT_NODE) {
         if (SKIP_TAGS.has((node as Element).tagName)) return
+        if ((node as Element).getAttribute('translate') === 'no' && node !== document.body) return
         node.childNodes.forEach(walk)
       }
     }
@@ -164,12 +184,12 @@ const engine = {
     // سجّل الأصل الإنجليزي لكل عقدة جديدة (أو عقدة أعاد React كتابتها بنص جديد)
     for (const n of nodes) {
       const current = n.textContent || ''
-      const known = this.originals.get(n)
+      const original = this.originals.get(n)
       // إن كان النص الحالي هو ترجمة سبق أن كتبناها، لا تعدّه أصلاً جديداً
-      if (known === undefined) {
+      if (original === undefined) {
         // نص يطابق قيمة مترجمة معروفة في الكاش لا يُعاد اعتباره أصلاً
         this.originals.set(n, current)
-      } else if (current !== known && this.cache[known] !== current) {
+      } else if (current !== original && this.cache[original] !== current && known(original, lang) !== current) {
         // React أعاد كتابة العقدة بنص إنجليزي مختلف — حدّث الأصل
         this.originals.set(n, current)
       }
@@ -180,7 +200,7 @@ const engine = {
     for (const n of nodes) {
       const orig = this.originals.get(n) || ''
       if (!orig.trim()) continue
-      const cached = this.cache[orig]
+      const cached = known(orig, lang) ?? this.cache[orig]
       if (cached) {
         if (n.textContent !== cached) applyNow.push([n, cached])
       } else {
@@ -200,8 +220,11 @@ const engine = {
         const translated = await translateBatch(originals, lang)
         const pairs: Array<[Text, string]> = []
         slice.forEach((n, j) => {
-          this.cache[originals[j]] = translated[j]
-          pairs.push([n, translated[j]])
+          const got = translated[j]
+          if (got === null) return
+          const out = restoreBrand(originals[j], got)
+          this.cache[originals[j]] = out
+          pairs.push([n, out])
         })
         this.write(pairs)
       }
@@ -229,8 +252,9 @@ const engine = {
         const txt = t.textContent?.trim()
         if (txt && /[a-zA-Z]/.test(txt)) {
           // تجاهل النص إن كان هو نفسه ترجمة سبق تطبيقها (قيمة موجودة في الكاش)
-          const known = this.originals.get(t)
-          if (!(known !== undefined && this.cache[known] === t.textContent)) this.pending.add(t)
+          const original = this.originals.get(t)
+          const ours = original !== undefined && (this.cache[original] === t.textContent || known(original, this.lang) === t.textContent)
+          if (!ours) this.pending.add(t)
         }
       } else if (r.type === 'childList') {
         r.addedNodes.forEach(node => {
@@ -289,6 +313,7 @@ const engine = {
   start() {
     if (this.started || typeof window === 'undefined') return
     this.started = true
+    try { Object.keys(localStorage).filter(k => OLD_CACHE.test(k)).forEach(k => localStorage.removeItem(k)) } catch {}
 
     let saved = ''
     try { saved = localStorage.getItem(KEY) || '' } catch {}

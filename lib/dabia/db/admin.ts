@@ -127,7 +127,7 @@ export async function sendPushToUser(
   url = "/",
 ): Promise<void> {
   try {
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? "https://dabiaacdfb2093.pinet.com"
+    const base = process.env.NEXT_PUBLIC_APP_URL ?? "https://dabia4490.pinet.com"
     await fetch(`${base}/api/dabia/push`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

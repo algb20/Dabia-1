@@ -10,7 +10,7 @@ import OfficialSocialLinks from "@/components/official-social-links"
 
 export default function SettingsPage() {
   const router = useRouter()
-  const { user, logout, updateProfile } = useUserAuth()
+  const { user, logout } = useUserAuth()
   const { lang, setLang, translating } = useTranslation()
   const [theme,  setTheme]  = useState("dark")
   const [notifs, setNotifs] = useState(true)
@@ -18,12 +18,10 @@ export default function SettingsPage() {
   const [showLangModal, setShowLangModal] = useState(false)
   const [saved,  setSaved]  = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
-  const [showEmailPublic, setShowEmailPublic] = useState(false)
 
   useEffect(() => {
     setTheme(localStorage.getItem("dabia_theme") || "light")
     setNotifs(localStorage.getItem("dabia_notifs") !== "false")
-    setShowEmailPublic(localStorage.getItem("dabia_email_public") === "true")
   }, [])
 
   const applyTheme = (t: string) => {
@@ -38,12 +36,8 @@ export default function SettingsPage() {
   }
   const toggleThemeQuick = () => applyTheme(theme === "dark" ? "light" : "dark")
 
-  const handleSave = async () => {
+  const handleSave = () => {
     localStorage.setItem("dabia_notifs", String(notifs))
-    localStorage.setItem("dabia_email_public", String(showEmailPublic))
-    if (user) {
-      await updateProfile({ profile: { ...(user.profile || {}), email_public: showEmailPublic } })
-    }
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -75,7 +69,7 @@ export default function SettingsPage() {
           <div className="rounded-2xl border border-border bg-card p-4 space-y-1.5">
             <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Account</p>
             <p className="text-sm font-bold">{user.username}</p>
-            <p className="text-[11px] text-muted-foreground">{user.emall}</p>
+            <p className="text-[11px] text-muted-foreground">{user.pi_uid ? "Signed in with Pi" : "Not linked to Pi"}</p>
             <div className="flex gap-1.5 mt-1">
               <span className="text-[10px] bg-amber-400/10 text-amber-400 border border-amber-400/20 rounded-full px-2 py-0.5 capitalize font-semibold">{user.role}</span>
               <span className={`text-[10px] rounded-full px-2 py-0.5 font-semibold ${
@@ -166,24 +160,6 @@ export default function SettingsPage() {
           <p className="text-[11px] text-muted-foreground mt-1.5">{notifs ? "✓ Enabled" : "✗ Disabled"}</p>
         </div>
 
-        {/* Privacy — معيار أساسي بالتطبيقات العالمية المشابهة */}
-        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Lock className="h-4 w-4 text-amber-400" />
-            <p className="text-sm font-bold">Privacy</p>
-          </div>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[12px] font-semibold">Show email to other users</p>
-              <p className="text-[10px] text-muted-foreground">Merchants may need this for support</p>
-            </div>
-            <button onClick={() => setShowEmailPublic(!showEmailPublic)}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${showEmailPublic ? "bg-amber-400" : "bg-border"}`}>
-              <div className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${showEmailPublic ? "translate-x-5" : "translate-x-0.5"}`} />
-            </button>
-          </div>
-        </div>
-
         {/* Legal */}
         <div className="rounded-2xl border border-border bg-card overflow-hidden">
           {/* "Forgot Password?" is gone with the passwords themselves — a Pi
@@ -225,7 +201,7 @@ export default function SettingsPage() {
 
         <OfficialSocialLinks />
 
-        <p className="text-center text-[10px] text-muted-foreground">Dabia v3.0 · Pi Network</p>
+        <p className="text-center text-[10px] text-muted-foreground">Dabia v1.0.0</p>
       </div>
     </div>
   )

@@ -10,7 +10,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
-import { resolveUserId } from "@/lib/dabia/db/resolve-user"
+import { resolveUserId, resolveOwnedIds } from "@/lib/dabia/db/resolve-user"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
 // الملف الشخصي الموثّق للمستخدم من الخادم (يمنع انتحال الهوية والشارة الرسمية).
@@ -45,6 +45,11 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({} as any))
   const action = body?.action as string
+
+  // الملكية تُفحص على كل حسابات الشخص الواحد، لا على صفّ واحد — انظر identity.ts.
+  // Pi is asked only when the cheap comparison has already failed.
+  const owns = async (userId: unknown) =>
+    String(userId) === meId || (await resolveOwnedIds(req, admin, meId)).has(String(userId))
 
   switch (action) {
     // ── إنشاء منشور — الهوية والشارة من الخادم ───────────────────────────────
@@ -96,7 +101,7 @@ export async function POST(req: NextRequest) {
     // ── تعديل منشور — صاحبه فقط ───────────────────────────────────────────────
     case "updatePost": {
       const { data: post } = await admin.from("posts").select("user_id").eq("id", body?.postId).maybeSingle()
-      if (!post || String(post.user_id) !== meId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      if (!post || !(await owns(post.user_id))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       const { error } = await admin.from("posts").update({ text: String(body?.text ?? "").slice(0, 5000) }).eq("id", body?.postId)
       return NextResponse.json({ ok: !error })
     }
@@ -104,15 +109,23 @@ export async function POST(req: NextRequest) {
     // ── حذف منشور — صاحبه فقط ─────────────────────────────────────────────────
     case "deletePost": {
       const { data: post } = await admin.from("posts").select("user_id").eq("id", body?.postId).maybeSingle()
-      if (!post || String(post.user_id) !== meId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      if (!post || !(await owns(post.user_id))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       const { error } = await admin.from("posts").delete().eq("id", body?.postId)
       return NextResponse.json({ ok: !error })
+    }
+
+    // ── حذف كل منشوراتي — من كل حساباتي المُثبتة ─────────────────────────────
+    case "deleteAllMyPosts": {
+      const ids = [...(await resolveOwnedIds(req, admin, meId))].map(Number)
+      const { data, error } = await admin.from("posts").delete().in("user_id", ids).select("id")
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+      return NextResponse.json({ ok: true, deleted: data?.length ?? 0 })
     }
 
     // ── تثبيت/إلغاء تثبيت — صاحبه فقط ─────────────────────────────────────────
     case "pinPost": {
       const { data: post } = await admin.from("posts").select("user_id").eq("id", body?.postId).maybeSingle()
-      if (!post || String(post.user_id) !== meId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      if (!post || !(await owns(post.user_id))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       const { error } = await admin.from("posts").update({ pinned: !!body?.pinned }).eq("id", body?.postId)
       return NextResponse.json({ ok: !error })
     }
@@ -135,7 +148,7 @@ export async function POST(req: NextRequest) {
     // ── تعديل تعليق — صاحبه فقط ───────────────────────────────────────────────
     case "updateComment": {
       const { data: c } = await admin.from("product_comments").select("user_id").eq("id", body?.commentId).maybeSingle()
-      if (!c || String(c.user_id) !== meId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      if (!c || !(await owns(c.user_id))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       const { error } = await admin.from("product_comments").update({ text: String(body?.text ?? "").slice(0, 2000) }).eq("id", body?.commentId)
       return NextResponse.json({ ok: !error })
     }
@@ -144,10 +157,10 @@ export async function POST(req: NextRequest) {
     case "deleteComment": {
       const { data: c } = await admin.from("product_comments").select("user_id, product_id").eq("id", body?.commentId).maybeSingle()
       if (!c) return NextResponse.json({ ok: true })
-      let allowed = String(c.user_id) === meId
+      let allowed = await owns(c.user_id)
       if (!allowed) {
         const owner = await resolveThreadOwner(admin, String(c.product_id))
-        allowed = owner === meId
+        allowed = owner != null && (await owns(owner))
       }
       if (!allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       const { error } = await admin.from("product_comments").delete().eq("id", body?.commentId)

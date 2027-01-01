@@ -3,7 +3,7 @@
 A marketplace on Pi Network where the payment is held until the buyer says the
 item arrived, and released on a clock when nobody acts.
 
-**Live:** https://dabia-app.vercel.app · **In Pi Browser:** `dabiaacdfb2093.pinet.com`
+**Live:** https://dabia-app.vercel.app · **In Pi Browser:** `dabia4490.pinet.com`
 
 ---
 

@@ -29,6 +29,7 @@
 // owed. See app/api/dabia/payouts/route.ts for how the queue drains.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
+import { pickAccount } from "@/lib/dabia/identity"
 import { notify, pi } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piUidFromToken, verifyPaymentForOrder } from "@/lib/dabia/pi-platform"
@@ -62,8 +63,11 @@ async function resolveCaller(req: NextRequest, admin: SupabaseClient): Promise<C
   if (piToken) {
     const uid = await piUidFromToken(piToken)
     if (uid) {
-      const { data } = await admin.from("users").select("id").eq("pi_uid", uid).maybeSingle()
-      if (data?.id != null) return { userId: String(data.id), piUid: uid }
+      // Not .maybeSingle(): two rows for one uid made it return null, and a
+      // buyer who had just paid was told "Unauthorized".
+      const { data } = await admin.from("users").select("id").eq("pi_uid", uid)
+      const account = pickAccount(data)
+      if (account) return { userId: String(account.id), piUid: uid }
     }
   }
 

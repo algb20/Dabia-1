@@ -9,7 +9,7 @@ import { setPiAccessToken } from "@/lib/dabia/auth-headers"
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
 import { usePiNetworkAuthentication } from "@/hooks/use-pi-network-authentication"
 import { useTranslation, LANGUAGES } from "@/hooks/use-translation"
-import { supabase, getProducts, createOrder, getOrdersByBuyer, addWalletTransaction, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, sendVerificationCode, verifyEmailCode, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
+import { supabase, getProducts, createOrder, getOrdersByBuyer, addWalletTransaction, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
 import { Progress } from "@/components/ui/progress"
 import { rankByImageSimilarity } from "@/lib/image-search"
 import { LiveStreamRoom } from "@/components/live-stream"
@@ -24,9 +24,9 @@ import {
   Flame, Crown, BadgeCheck, X, ShoppingCart, Share2,
   BookmarkPlus, Tag, ChevronRight, Lock, Plus, Truck,
   Lightbulb, Send, UserPlus, CheckCheck, Layers, Heart, TrendingUp,
-  ArrowRight, ShieldCheck, Store, LayoutGrid, Grid3x3, Hexagon,
+  ArrowRight, ShieldCheck, Store, LayoutGrid, Hexagon,
   Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
-  MapPin, Navigation, ChevronDown, Palette, Download, Gavel, LayoutList,
+  MapPin, Navigation, ChevronDown, Download, Gavel,
 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 
@@ -298,6 +298,9 @@ const fmtPi  = (n: number) => `${n.toLocaleString()}π`
 // relative path — six 404s on the home page alone — and the onError handler
 // then hides the element, so the card renders as an empty grey square. Render
 // the emoji as text instead, which is what it was always meant to be.
+// "Home" وحدها تُترجم «الرئيسية» مثل زرّ التنقّل؛ الفئة تعني المنزل.
+const categoryLabel = (c: string): string => c === "Home" ? "Home & Living" : c
+
 const isImageUrl = (src: string | undefined | null): boolean =>
   !!src && (src.startsWith("http://") || src.startsWith("https://") || src.startsWith("/") || src.startsWith("data:"))
 
@@ -383,20 +386,20 @@ const HIGH_VALUE = 500
 const LIVE_TRADING_ENABLED = false
 
 // ─── كثافة شبكة المنتجات ────────────────────────────────────────────────────
-// Three densities, each a ladder rather than a fixed number: the column count
-// climbs with the viewport, so the same choice gives 5, 7 and 9 across a row
-// on a wide screen without crushing a phone.
-//
-// Why not 5 on the phone too: at 390px, five columns leave 65px a tile and
-// nine leave 32px. A 32px tile is an icon, not a listing — no name, no price,
-// nothing to decide on. The dense setting therefore starts at 3 on a phone and
-// reaches 9 on a desktop, which is where the stores these numbers come from
-// actually use them.
-const GRID_COLS: Record<2 | 3 | 5, string> = {
-  2: "grid-cols-2 gap-3  sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5",
-  3: "grid-cols-3 gap-2  sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7",
-  5: "grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-7 xl:grid-cols-9",
+// الرقم الذي يختاره المستخدم هو عدد الأعمدة الذي يراه، على كل الشاشات. النسخة
+// السابقة كانت تعرض 3 أعمدة على الهاتف حين يُختار العرض الكثيف، فبدا الزرّ
+// معطّلاً. من 6 فأكثر لا يتّسع الهاتف للاسم والسعر، فتصير البطاقة صورة فقط
+// (مثل معرض الصور) والضغط يفتح المنتج، وتعود التفاصيل على الشاشات العريضة.
+const GRID_CHOICES = [2, 3, 6, 8, 10] as const
+type GridCols = (typeof GRID_CHOICES)[number]
+const GRID_COLS: Record<GridCols, string> = {
+  2:  "grid-cols-2 gap-3",
+  3:  "grid-cols-3 gap-2",
+  6:  "grid-cols-6 gap-1 lg:gap-2",
+  8:  "grid-cols-8 gap-1 lg:gap-2",
+  10: "grid-cols-10 gap-0.5 lg:gap-2",
 }
+const GRID_KEY = "dabia_grid_cols"
 
 // Panel shown in place of a feature that is built but switched off. Says so
 // outright: an empty list reads as "nobody is selling here", which is a worse
@@ -524,6 +527,22 @@ const SkeletonCard = memo(function SkeletonCard() {
 })
 
 // ─── Product card ─────────────────────────────────────────────────────────────
+// مصغّرة العرض الكثيف (6 و8 و10 في الصفّ): صورة على الهاتف، واسم وسعر حين تتّسع الشاشة.
+const ProductThumb = memo(function ProductThumb({ product: p, onOpen }: { product: Product; onOpen: (p: Product) => void }) {
+  return (
+    <button type="button" onClick={() => onOpen(p)} aria-label={`${p.name}, ${fmtPi(p.price)}`}
+      className="min-w-0 overflow-hidden rounded-md border border-border bg-card text-start transition-transform active:scale-95 lg:rounded-xl">
+      <div className="aspect-square overflow-hidden bg-secondary/30">
+        <ProductMedia src={p.image} alt="" className="h-full w-full object-cover" emojiClassName="text-xl lg:text-4xl" />
+      </div>
+      <div className="hidden p-1.5 lg:block">
+        <p className="truncate text-[10px] font-semibold">{p.name}</p>
+        <p className="text-[11px] font-black text-amber-400">{fmtPi(p.price)}</p>
+      </div>
+    </button>
+  )
+})
+
 const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser }: { product: Product; onOpen: (p: Product) => void; currentUser?: DBUser | null }) {
   const isOfficial = p.sellerAccountType === "official"
   const isPremium  = p.sellerAccountType === "premium"
@@ -626,7 +645,7 @@ const ProductCard = memo(function ProductCard({ product: p, onOpen, currentUser 
             <Star className="h-2.5 w-2.5 shrink-0 fill-amber-400 text-amber-400" />
             <span className="font-bold text-foreground">{p.reviewProof.rating.toFixed(1)}</span>
             <span className="text-muted-foreground">
-              ({p.reviewProof.count} {p.reviewProof.count === 1 ? "review" : "reviews"})
+              {`(${p.reviewProof.count} ${p.reviewProof.count === 1 ? "review" : "reviews"})`}
             </span>
           </div>
         ) : (
@@ -710,7 +729,7 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
                         merchant in the catalogue read "4 stars", measured
                         from nothing. Omitted until there is a real one. */}
                     {offer.rating !== null && <><span>{offer.rating} stars</span><span>·</span></>}
-                    <span>{offer.deliveryDays}-day delivery</span>
+                    <span>{`${offer.deliveryDays}-day delivery`}</span>
                     <span>·</span>
                     <span>{fmtNum(offer.soldCount)} sold</span>
                   </div>
@@ -745,78 +764,6 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
 })
 
 // ─── Product detail sheet ─────────────────────────────────────────────────────
-// ─── Security modal ───────────────────────────────────────────────────────────
-const SecurityModal = memo(function SecurityModal({ amount, onClose, onComplete }: { amount: number; onClose: () => void; onComplete: () => void }) {
-  const { user: secUser }     = useUserAuth()
-  const [stage, setStage]     = useState<1 | 2>(1)
-  const [otp, setOtp]         = useState("")
-  const [loading, setLoading] = useState(false)
-  const [error, setError]     = useState("")
-  const [sent, setSent]       = useState(false)
-  const steps = ["Send Code", "Verify"]
-
-  // الخطوة 1: يطلب رمزاً حقيقياً عبر البريد المسجَّل (نفس نظام OTP الحقيقي
-  // المستخدم في التسجيل واستعادة كلمة السر) — وليس رمزاً وهمياً في الذاكرة
-  const sendCode = async () => {
-    if (!secUser?.emall) { setError("No email on this account — cannot verify"); return }
-    setLoading(true); setError("")
-    const res = await sendVerificationCode(secUser.emall)
-    setLoading(false)
-    if (res.ok) { setSent(true); setStage(2) }
-    else setError(res.error || "Failed to send code")
-  }
-
-  const verifyCode = async () => {
-    if (!secUser?.emall || otp.length < 4) return
-    setLoading(true); setError("")
-    const res = await verifyEmailCode(secUser.emall, otp)
-    setLoading(false)
-    if (res.ok) onComplete()
-    else setError(res.error || "Invalid code")
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm px-4">
-      <div className="animate-slide-up w-full max-w-sm rounded-3xl border border-border bg-card p-6 shadow-2xl">
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-400/10 shrink-0">
-            <ShieldCheck className="h-5 w-5 text-red-400" />
-          </div>
-          <div className="flex-1">
-            <p className="font-bold text-sm">Verification Required</p>
-            <p className="text-[11px] text-muted-foreground">{fmtPi(amount)} — high-value purchase</p>
-          </div>
-          <button onClick={onClose} className="rounded-lg p-1 hover:bg-secondary"><X className="h-4 w-4" /></button>
-        </div>
-
-        <div className="mb-5 flex items-center gap-1">
-          {steps.map((s, i) => (
-            <div key={s} className="flex flex-1 flex-col items-center gap-1">
-              <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold transition-colors ${i + 1 < stage ? "bg-emerald-400 text-black" : i + 1 === stage ? "bg-amber-400 text-black" : "bg-secondary text-muted-foreground"}`}>
-                {i + 1 < stage ? <CheckCheck className="h-3 w-3" /> : i + 1}
-              </div>
-              <span className="text-[9px] text-center text-muted-foreground">{s}</span>
-            </div>
-          ))}
-        </div>
-
-        {stage === 1 && <p className="mb-4 text-[12px] leading-relaxed text-muted-foreground">A real verification code will be emailed to <strong>{secUser?.emall}</strong> to confirm this purchase.</p>}
-        {stage === 2 && (
-          <>
-            <p className="mb-2 text-[11px] text-emerald-400">✓ Code sent — check your inbox</p>
-            <input value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g,''))} placeholder="Enter the code" className="mb-4 w-full rounded-xl input-field px-3 py-3 text-center text-lg font-mono tracking-widest" maxLength={8} />
-          </>
-        )}
-        {error && <p className="mb-3 rounded-lg bg-red-400/10 px-3 py-2 text-[11px] text-red-400">{error}</p>}
-
-        <button onClick={stage === 1 ? sendCode : verifyCode} disabled={loading || (stage === 2 && otp.length < 4)} className="btn-primary w-full rounded-xl py-3 text-sm font-bold text-black disabled:opacity-40">
-          {loading ? "Please wait…" : stage === 1 ? "Send Verification Code" : "Confirm Purchase"}
-        </button>
-      </div>
-    </div>
-  )
-})
-
 interface CheckoutData {
   quantity: number
   recipient_name: string
@@ -839,7 +786,6 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
       .slice(0, 8))
   const similar = similarData ?? []
   const [selectedOffer, setSelectedOffer] = useState<MerchantOffer | null>(null)
-  const [showSecurity, setShowSecurity]   = useState(false)
   const [done, setDone]               = useState(false)
   const [paying, setPaying]           = useState(false)
   const [paymentError, setPaymentError] = useState("")
@@ -902,7 +848,6 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
   // ── نافذة إتمام الطلب (Checkout) — تُجمع فيها الكمية وبيانات الشحن قبل الدفع ──
   const [showCheckout, setShowCheckout] = useState(false)
   const [placedOrder, setPlacedOrder]   = useState<DBOrder | null>(null)
-  const [pendingCheckout, setPendingCheckout] = useState<CheckoutData | null>(null)
 
   // ─── دفع حقيقي عبر Pi Network — لا محاكاة. يستقبل بيانات الطلب من Checkout ──
   const handleBuyWithPi = useCallback(async (co: CheckoutData) => {
@@ -1158,11 +1103,14 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                 )}
               </div>
               <div className="flex flex-col items-end gap-1">
+                {/* منتج بلا تقييمات كان يعرض 4.6 نجمة: قيمة افتراضية في القاعدة لا رأي أحد. */}
+                {p.reviewCount > 0 ? <>
                 <div className="flex items-center gap-0.5">
                   {[1,2,3,4,5].map(i => <Star key={i} className={`h-3.5 w-3.5 ${i <= Math.floor(p.rating) ? "fill-amber-400 text-amber-400" : "fill-white/20 text-white/20"}`} />)}
                   <span className="text-[12px] font-black text-white ml-1">{p.rating}</span>
                 </div>
-                <span className="text-[10px] text-white/60">{fmtNum(p.reviewCount)} reviews</span>
+                <span className="text-[10px] text-white/60">{`${p.reviewCount} review${p.reviewCount === 1 ? "" : "s"}`}</span>
+                </> : <span className="text-[10px] text-white/70">No reviews yet</span>}
               </div>
             </div>
           </div>
@@ -1293,9 +1241,9 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
               <div className="rounded-2xl border border-border bg-card overflow-hidden">
                 <p className="px-4 pt-3 pb-1.5 text-[10px] font-black uppercase tracking-wider text-muted-foreground">Product Details</p>
                 {([
-                  { label: "Category",       value: p.category },
+                  { label: "Category",       value: categoryLabel(p.category) },
                   { label: "Trend",          value: p.trend === "hot" ? "🔥 Hot right now" : p.trend === "up" ? "📈 Rising" : p.trend === "new" ? "🆕 New arrival" : "Stable" },
-                  { label: "Rating",         value: `${p.rating} / 5  (${fmtNum(p.reviewCount)} reviews)` },
+                  { label: "Rating",         value: p.reviewCount > 0 ? `${p.rating} / 5 (${p.reviewCount})` : "No reviews yet" },
                   { label: "Units Sold",     value: fmtNum(p.sold) },
                   p.viewCount > 0 ? { label: "Total Views", value: fmtNum(p.viewCount) } : null,
                   p.sellerCountry ? { label: "Seller Country", value: `${getCountryFlag(p.sellerCountry)} ${p.sellerCountry}` } : null,
@@ -1353,7 +1301,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                     ))}
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
-                    {reviews.length} review{reviews.length === 1 ? "" : "s"}
+                    {`${reviews.length} review${reviews.length === 1 ? "" : "s"}`}
                     {reviews.some(r => r.verified) && ` · ${reviews.filter(r => r.verified).length} purchase-verified`}
                   </p>
                 </div>
@@ -1514,15 +1462,9 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
       {showCheckout && buyerUser && (
         <CheckoutSheet
           product={p} unitPrice={activeOffer.price} user={buyerUser} paying={paying} error={paymentError}
-          isHighValue={isHighValue}
           onClose={() => setShowCheckout(false)}
-          onPayPi={(co) => { setPendingCheckout(co); if (isHighValue) setShowSecurity(true); else handleBuyWithPi(co) }}
+          onPayPi={handleBuyWithPi}
         />
-      )}
-
-      {showSecurity && (
-        <SecurityModal amount={activeOffer.price} onClose={() => setShowSecurity(false)}
-          onComplete={() => { setShowSecurity(false); if (pendingCheckout) handleBuyWithPi(pendingCheckout) }} />
       )}
 
       {/* تأكيد الطلب مع رقم التتبّع */}
@@ -1534,8 +1476,8 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
 })
 
 // ── نافذة إتمام الطلب الاحترافية ─────────────────────────────────────────────
-function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, onClose, onPayPi }: {
-  product: Product; unitPrice: number; user: DBUser; paying: boolean; error: string; isHighValue: boolean
+function CheckoutSheet({ product, unitPrice, user, paying, error, onClose, onPayPi }: {
+  product: Product; unitPrice: number; user: DBUser; paying: boolean; error: string
   onClose: () => void; onPayPi: (co: CheckoutData) => void
 }) {
   useCloseOnBack(onClose)
@@ -1614,7 +1556,7 @@ function CheckoutSheet({ product, unitPrice, user, paying, error, isHighValue, o
 
         <button onClick={submit} disabled={paying}
           className="btn-primary w-full rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50">
-          {paying ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</> : isHighValue ? <><Lock className="h-4 w-4" />Verify &amp; Pay {fmtPi(total)}</> : <><ShoppingCart className="h-4 w-4" />Place Order · Pay {fmtPi(total)}</>}
+          {paying ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</> : <><ShoppingCart className="h-4 w-4" />Place Order · Pay {fmtPi(total)}</>}
         </button>
       </div>
     </div>
@@ -1838,7 +1780,7 @@ const SearchOverlay = memo(function SearchOverlay({ onClose }: { onClose: () => 
                 <p className="mb-2 text-xs font-bold text-muted-foreground">Categories</p>
                 <div className="flex flex-wrap gap-2">
                   {categories.map(cat => (
-                    <button key={cat} onClick={() => setQuery(cat)} className="rounded-xl border border-border bg-secondary/40 px-3 py-1.5 text-xs font-medium hover:border-amber-400/30 transition-colors">{cat}</button>
+                    <button key={cat} onClick={() => setQuery(cat)} className="rounded-xl border border-border bg-secondary/40 px-3 py-1.5 text-xs font-medium hover:border-amber-400/30 transition-colors">{categoryLabel(cat)}</button>
                   ))}
                 </div>
               </div>
@@ -1996,7 +1938,7 @@ const AIAssistant = memo(function AIAssistant() {
 function buildProductShareUrl(productId: string): string {
   const origin = typeof window !== "undefined" && window.location?.origin
     ? window.location.origin
-    : "https://dabiaacdfb2093.pinet.com"
+    : "https://dabia4490.pinet.com"
   return `${origin}/?p=${productId}`
 }
 
@@ -2225,7 +2167,7 @@ function PollCard({ post, currentUserId }: { post: DBPost; currentUserId?: strin
           </button>
         )
       })}
-      <p className="text-[10px] text-muted-foreground">{totalVotes} vote{totalVotes === 1 ? "" : "s"}</p>
+      <p className="text-[10px] text-muted-foreground">{`${totalVotes} vote${totalVotes === 1 ? "" : "s"}`}</p>
     </div>
   )
 }
@@ -2560,7 +2502,13 @@ function TikTokPostSlide({ post, currentUser, isFollowed, onToggleFollow, onRefr
   const [showOptions, setShowOptions] = useState(false)
   const [optionBusy, setOptionBusy] = useState(false)
   const postId = String(post.id)
-  const isMine = currentUser && String(post.user_id) === String(currentUser.id)
+  // Same id, or the same Pi username on an older account of yours. This only
+  // decides which menu to draw; the server decides who owns the post.
+  const isMine = !!currentUser && (String(post.user_id) === String(currentUser.id)
+    || (!!currentUser.pi_uid && post.username === currentUser.username))
+  const [editing, setEditing] = useState(false)
+  const [editText, setEditText] = useState(post.text || "")
+  const [optionError, setOptionError] = useState("")
 
   useEffect(() => {
     getPostLikeCount(postId).then(setLikeCount)
@@ -2636,24 +2584,20 @@ function TikTokPostSlide({ post, currentUser, isFollowed, onToggleFollow, onRefr
     }
   }
 
-  const handleDeletePost = async () => {
+  const NOT_SAVED = "That did not go through. Open Dabia in Pi Browser, sign in, and try again."
+  const runOption = async (job: () => Promise<boolean>) => {
     if (!currentUser?.id || optionBusy) return
-    if (!confirm("Delete this post?")) return
-    setOptionBusy(true)
-    await deletePost(postId)
+    setOptionBusy(true); setOptionError("")
+    const ok = await job()
     setOptionBusy(false)
-    setShowOptions(false)
-    onRefresh()
+    if (!ok) { setOptionError(NOT_SAVED); return }
+    setEditing(false); setShowOptions(false); onRefresh()
   }
-
-  const handlePinPost = async () => {
-    if (!currentUser?.id || optionBusy) return
-    setOptionBusy(true)
-    await togglePinPost(postId, !post.pinned)
-    setOptionBusy(false)
-    setShowOptions(false)
-    onRefresh()
+  const handleDeletePost = () => {
+    if (confirm("Delete this post?")) runOption(() => deletePost(postId))
   }
+  const handlePinPost = () => runOption(() => togglePinPost(postId, !post.pinned))
+  const handleSaveEdit = () => runOption(() => updatePost(postId, editText.trim()))
 
   const handleReport = async () => {
     if (!currentUser?.id || optionBusy) return
@@ -2824,8 +2768,23 @@ function TikTokPostSlide({ post, currentUser, isFollowed, onToggleFollow, onRefr
         <div className="absolute inset-0 z-30 flex items-end" onClick={() => setShowOptions(false)}>
           <div className="w-full rounded-t-3xl bg-zinc-900/98 backdrop-blur-xl border-t border-white/10 shadow-2xl pb-safe" onClick={e => e.stopPropagation()}>
             <div className="mx-auto mt-3 h-1 w-10 rounded-full bg-white/20 mb-4" />
-            {isMine ? (
+            {optionError && <p role="alert" className="mx-5 mb-2 rounded-xl bg-red-500/15 px-3 py-2 text-[12px] text-red-300">{optionError}</p>}
+            {isMine && editing ? (
+              <div className="px-5 pb-2 space-y-3">
+                <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={4} maxLength={5000} autoFocus
+                  aria-label="Post text" placeholder="Write something about this post…"
+                  className="w-full rounded-xl border border-white/15 bg-white/10 p-3 text-sm text-white placeholder:text-white/40" />
+                <button onClick={handleSaveEdit} disabled={optionBusy || editText.trim() === (post.text || "").trim()}
+                  className="w-full rounded-xl bg-amber-400 py-3 text-sm font-bold text-black disabled:opacity-40">
+                  {optionBusy ? "Saving…" : "Save changes"}
+                </button>
+              </div>
+            ) : isMine ? (
               <>
+                <button onClick={() => { setEditText(post.text || ""); setEditing(true) }} disabled={optionBusy}
+                  className="flex w-full items-center gap-3 px-5 py-3.5 text-sm font-medium text-white hover:bg-white/5 active:bg-white/10">
+                  <Edit3 className="h-4.5 w-4.5 text-amber-400 shrink-0" />Edit Post
+                </button>
                 <button onClick={handlePinPost} disabled={optionBusy}
                   className="flex w-full items-center gap-3 px-5 py-3.5 text-sm font-medium text-white hover:bg-white/5 active:bg-white/10">
                   <Pin className="h-4.5 w-4.5 text-amber-400 shrink-0" />
@@ -2842,7 +2801,7 @@ function TikTokPostSlide({ post, currentUser, isFollowed, onToggleFollow, onRefr
                 <AlertCircle className="h-4.5 w-4.5 shrink-0" />Report Post
               </button>
             )}
-            <button onClick={() => setShowOptions(false)}
+            <button onClick={() => { setShowOptions(false); setEditing(false); setOptionError("") }}
               className="flex w-full items-center justify-center py-3.5 text-sm font-bold text-white/50 border-t border-white/10 mt-1 mb-1">
               Cancel
             </button>
@@ -3073,11 +3032,15 @@ function DealCountdown({ endsAt }: { endsAt: string }) {
 function HomeTab() {
   const [category, setCategory] = useState("All")
   const [sort, setSort]         = useState<SortKey>("smart")
-  // Two columns by default: at phone widths three cards leave each one too
-  // narrow for the image, name and price to breathe. The 3-col toggle stays.
-  // كثافة الشبكة. القيمة هي عدد الأعمدة على الهاتف؛ الشاشات الأعرض تزيد
-  // تلقائياً عبر GRID_COLS أدناه.
-  const [cols, setCols]         = useState<2 | 3 | 5>(2)
+  // عمودان افتراضياً، والاختيار يُحفظ على الجهاز.
+  const [cols, setColsState]    = useState<GridCols>(2)
+  useEffect(() => {
+    try {
+      const n = Number(localStorage.getItem(GRID_KEY)) as GridCols
+      if (GRID_CHOICES.includes(n)) setColsState(n)
+    } catch {}
+  }, [])
+  const setCols = (n: GridCols) => { setColsState(n); try { localStorage.setItem(GRID_KEY, String(n)) } catch {} }
   const [selected, setSelected] = useState<Product | null>(null)
   const [showNearPicker, setShowNearPicker] = useState(false)
   const { data, isLoading }     = useTrends(category, sort)
@@ -3146,7 +3109,7 @@ function HomeTab() {
         {categories.map(c => (
           <button key={c} onClick={() => setCategory(c)}
             className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${category === c ? "btn-primary text-black" : "border border-border bg-secondary/40 text-muted-foreground hover:border-amber-400/30"}`}>
-            {c}
+            {categoryLabel(c)}
           </button>
         ))}
       </div>
@@ -3267,16 +3230,18 @@ function HomeTab() {
           ))}
         </div>
         <div className="hidden lg:block flex-1" />
-        <div className="flex rounded-xl border border-border overflow-hidden shrink-0">
-          <button onClick={() => setCols(2)} className={`flex h-8 w-8 items-center justify-center transition-colors ${cols === 2 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="2 columns">
-            <LayoutGrid className="h-3.5 w-3.5" />
-          </button>
-          <button onClick={() => setCols(3)} className={`flex h-8 w-8 items-center justify-center border-l border-border transition-colors ${cols === 3 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="3 columns">
-            <Grid3x3 className="h-3.5 w-3.5" />
-          </button>
-          <button onClick={() => setCols(5)} className={`flex h-8 w-8 items-center justify-center border-l border-border transition-colors ${cols === 5 ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`} aria-label="Dense grid">
-            <LayoutList className="h-3.5 w-3.5" />
-          </button>
+      </div>
+
+      {/* عدد الأعمدة: الرقم على الزرّ هو ما يظهر في الصفّ */}
+      <div role="group" aria-label="Products per row" className="flex items-center gap-2">
+        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="flex flex-1 overflow-hidden rounded-xl border border-border lg:flex-none">
+          {GRID_CHOICES.map((n, i) => (
+            <button key={n} onClick={() => setCols(n)} aria-pressed={cols === n} aria-label={`${n} per row`}
+              className={`flex h-9 flex-1 items-center justify-center text-[12px] font-bold tabular-nums transition-colors lg:w-12 lg:flex-none ${i > 0 ? "border-s border-border" : ""} ${cols === n ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`}>
+              {n}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -3286,14 +3251,16 @@ function HomeTab() {
         <p className="flex-1 text-[10px] text-foreground/75">
           Every payment is held in escrow until you confirm the item arrived
         </p>
-        {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{fmtNum(data.totalEvaluated)} products</span>}
+        {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{`${fmtNum(data.totalEvaluated)} products`}</span>}
       </div>
 
       {/* Product grid — الكثافة تتبع الشاشة، لا رقماً ثابتاً. انظر GRID_COLS. */}
       <div className={`grid ${GRID_COLS[cols]}`}>
         {isLoading
-          ? Array.from({ length: cols === 2 ? 6 : cols === 3 ? 9 : 15 }).map((_, i) => <SkeletonCard key={i} />)
-          : data?.ranked.map(p => <ProductCard key={p.id} product={p} onOpen={setSelected} currentUser={homeUser} />)
+          ? Array.from({ length: cols === 2 ? 6 : cols * 3 }).map((_, i) => cols >= 6 ? <div key={i} className="aspect-square animate-pulse rounded-md bg-secondary" /> : <SkeletonCard key={i} />)
+          : data?.ranked.map(p => cols >= 6
+            ? <ProductThumb key={p.id} product={p} onOpen={setSelected} />
+            : <ProductCard key={p.id} product={p} onOpen={setSelected} currentUser={homeUser} />)
         }
       </div>
 
@@ -4139,21 +4106,11 @@ function ProfileTab() {
   const [followCounts, setFollowCounts] = useState<{ followers: number; following: number }>({ followers: 0, following: 0 })
   const [connTab, setConnTab] = useState<"followers" | "following" | null>(null)
   const [togglingLoc, setTogglingLoc] = useState(false)
-  const [colorTheme, setColorTheme] = useState<string>("aurum")
   const [analyticsData, setAnalyticsData] = useState<{ summary?: any; byCountry?: any[] } | null>(null)
   useEffect(() => {
     try { setHideBalancePreview(localStorage.getItem("dabia_hide_balance") === "true") } catch {}
-    try {
-      const saved = localStorage.getItem("dabia_colortheme") || "aurum"
-      setColorTheme(saved)
-      document.documentElement.setAttribute("data-colortheme", saved === "aurum" ? "" : saved)
-    } catch {}
-  }, [])
-
-  const applyColorTheme = useCallback((theme: string) => {
-    setColorTheme(theme)
-    try { localStorage.setItem("dabia_colortheme", theme) } catch {}
-    document.documentElement.setAttribute("data-colortheme", theme === "aurum" ? "" : theme)
+    // ميزة ألوان السمة أُزيلت؛ نمحو اختياراً قديماً بقي على الجهاز.
+    try { localStorage.removeItem("dabia_colortheme") } catch {}
   }, [])
 
   const toggleHideLocation = useCallback(async () => {
@@ -4193,7 +4150,7 @@ function ProfileTab() {
   }, [profileUser?.id, profileUser?.emall])
 
   const handleShareApp = useCallback(async () => {
-    const url = (typeof window !== "undefined" && window.location?.origin) || "https://dabiaacdfb2093.pinet.com"
+    const url = (typeof window !== "undefined" && window.location?.origin) || "https://dabia4490.pinet.com"
     const text = "Join me on Dabia — smart social commerce on Pi Network! 🚀"
     try {
       if (navigator.share) {
@@ -4300,7 +4257,7 @@ function ProfileTab() {
                   </button>
                 </Link>
                 <button onClick={async () => {
-                  const origin = (typeof window !== "undefined" && window.location?.origin) || "https://dabiaacdfb2093.pinet.com"
+                  const origin = (typeof window !== "undefined" && window.location?.origin) || "https://dabia4490.pinet.com"
                   const url = `${origin}/u/${profileUser.id}`
                   const text = `Check out ${profileUser.username} on Dabia${profileUser.store_name ? ` — ${profileUser.store_name}` : ""}`
                   try {
@@ -4386,61 +4343,6 @@ function ProfileTab() {
               <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
             </div>
           )}
-
-          {/* ── SUBSCRIBER THEME PICKER ──────────────────────────────────────── */}
-          {(() => {
-            const isSubscriber = !!sub
-            const themes = [
-              { id: "aurum",    label: "Aurum",    swatch: ["#f59e0b", "#d97706"],  desc: "الذهبي الكلاسيكي" },
-              { id: "sakura",   label: "Sakura",   swatch: ["#f472b6", "#db2777"],  desc: "وردي أنثوي" },
-              { id: "midnight", label: "Midnight", swatch: ["#818cf8", "#4f46e5"],  desc: "بنفسجي ذكوري" },
-              { id: "obsidian", label: "Obsidian", swatch: ["#94a3b8", "#475569"],  desc: "رمادي معدني" },
-              { id: "sage",     label: "Sage",     swatch: ["#34d399", "#059669"],  desc: "أخضر طبيعي" },
-            ]
-            return (
-              <div className={`rounded-2xl border overflow-hidden transition-opacity ${isSubscriber ? "border-border bg-card" : "border-border/40 bg-card/50 opacity-70"}`}>
-                <div className="px-4 pt-3.5 pb-2 flex items-center gap-2">
-                  <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-400/15 shrink-0">
-                    <Palette className="h-3.5 w-3.5 text-amber-400" />
-                  </div>
-                  <p className="text-[12px] font-bold flex-1">App Theme</p>
-                  {!isSubscriber && (
-                    <span className="flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[9px] font-bold text-amber-400">
-                      <Crown className="h-2.5 w-2.5" />PRO
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 px-4 pb-3.5">
-                  {themes.map(t => {
-                    const active = colorTheme === t.id
-                    return (
-                      <button
-                        key={t.id}
-                        disabled={!isSubscriber}
-                        onClick={() => isSubscriber && applyColorTheme(t.id)}
-                        title={`${t.label} — ${t.desc}`}
-                        className={`relative flex-1 flex flex-col items-center gap-1.5 rounded-xl py-2 transition-all duration-200 active:scale-90 ${active ? "bg-secondary ring-1 ring-inset ring-border" : "hover:bg-secondary/50"} ${!isSubscriber ? "cursor-not-allowed" : "cursor-pointer"}`}
-                      >
-                        <div
-                          className="h-7 w-7 rounded-full shadow-sm"
-                          style={{ background: `linear-gradient(135deg, ${t.swatch[0]}, ${t.swatch[1]})` }}
-                        />
-                        <span className={`text-[9px] font-semibold leading-none ${active ? "text-foreground" : "text-muted-foreground"}`}>{t.label}</span>
-                        {active && (
-                          <div className="absolute top-1 right-1 h-2 w-2 rounded-full" style={{ background: t.swatch[0] }} />
-                        )}
-                      </button>
-                    )
-                  })}
-                </div>
-                {!isSubscriber && (
-                  <div className="border-t border-border/40 px-4 py-2">
-                    <p className="text-[10px] text-muted-foreground text-center">اشترك بخطة Pro أو Enterprise لتفعيل ثيمات التطبيق الحصرية</p>
-                  </div>
-                )}
-              </div>
-            )
-          })()}
 
           {/* ── ADMIN ANALYTICS ───────────────────────────────────────────────── */}
           {profileUser?.emall === "maskmal088@gmail.com" && analyticsData && (
@@ -4550,10 +4452,12 @@ export default function DabiaApp() {
     loginWithPi().catch(() => {})
   }, [piUser, dbUser, userLoading])
   const { lang, setLang, translating } = useTranslation()
-  const [tab, setTabState] = useState<Tab>(() => {
-    if (typeof window === "undefined") return "home"
-    try { return (sessionStorage.getItem("dabia_active_tab") as Tab) || "home" } catch { return "home" }
-  })
+  // يُقرأ التبويب المحفوظ بعد أوّل رسم لا أثناءه: قراءته داخل useState كانت
+  // تجعل أوّل رسم في المتصفّح يخالف صفحة الخادم، فيرمي React خطأ hydration.
+  const [tab, setTabState] = useState<Tab>("home")
+  useEffect(() => {
+    try { const t = sessionStorage.getItem("dabia_active_tab") as Tab | null; if (t) setTabState(t) } catch {}
+  }, [])
   const setTab = useCallback((t: Tab) => {
     setTabState(t)
     try { sessionStorage.setItem("dabia_active_tab", t) } catch {}
@@ -4736,7 +4640,7 @@ export default function DabiaApp() {
             <Hexagon className="h-4 w-4 text-black/80" strokeWidth={2.5} />
           </div>
           <span className="text-[15px] font-black tracking-tight" style={{ letterSpacing: "-0.025em" }}>Dabia</span>
-          <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400 border border-amber-400/20 tracking-wide">π NET</span>
+          <span className="whitespace-nowrap rounded-md bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400 border border-amber-400/20 tracking-wide">π NET</span>
         </div>
 
         {tab === "home" && (

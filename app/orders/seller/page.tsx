@@ -157,7 +157,7 @@ export default function SellerOrdersPage() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-bold truncate">{o.product_name || "Product"}</p>
-                  <p className="text-[11px] text-muted-foreground">Qty: {o.quantity ?? 1} · {o.total_price}π</p>
+                  <p className="text-[11px] text-muted-foreground">{`Qty ${o.quantity ?? 1}`} · {o.total_price}π</p>
                 </div>
               </div>
               {/* عنوان الشحن الذي أدخله المشتري — يحتاجه البائع فعلياً */}

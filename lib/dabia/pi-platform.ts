@@ -49,6 +49,11 @@ export function piConfigured(): boolean {
  * token cannot choose.
  */
 export async function piUidFromToken(piToken: string): Promise<string | null> {
+  return (await piMeFromToken(piToken))?.uid ?? null
+}
+
+/** The same check, keeping the username Pi vouches for alongside the uid. */
+export async function piMeFromToken(piToken: string): Promise<{ uid: string; username: string | null } | null> {
   if (!piToken) return null
   try {
     const res = await fetch(`${PI_API_BASE}/me`, {
@@ -57,7 +62,8 @@ export async function piUidFromToken(piToken: string): Promise<string | null> {
     })
     if (!res.ok) return null
     const me = await res.json()
-    return typeof me?.uid === "string" ? me.uid : null
+    if (typeof me?.uid !== "string" || !me.uid) return null
+    return { uid: me.uid, username: typeof me.username === "string" && me.username ? me.username : null }
   } catch {
     return null
   }

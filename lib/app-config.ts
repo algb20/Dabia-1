@@ -22,7 +22,7 @@ export const APP_CONFIG = {
 // البيئة NEXT_PUBLIC_APP_URL فقط (في Vercel) — لا حاجة لأي تعديل في الكود.
 // الافتراضي هو دومين Pi Browser المجاني. على العميل نفضّل origin الحالي تلقائياً.
 export const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL || "https://dabiaacdfb2093.pinet.com";
+  process.env.NEXT_PUBLIC_APP_URL || "https://dabia4490.pinet.com";
 
 // أفضل عنوان متاح: origin الحالي في المتصفح (يتكيّف مع أي دومين تلقائياً)،
 // وإلا APP_URL على الخادم. يجعل تغيير الدومين بلا مخاطر.

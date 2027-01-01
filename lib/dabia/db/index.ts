@@ -5,62 +5,6 @@ import { buildAuthHeaders } from "../auth-headers"
 // تشفير كلمات السر — مدمج مباشرة هنا (بدل استيراد ملف منفصل) لتجنب مشاكل bundling
 // يستخدم Web Crypto API المدمجة (لا حاجة لمكتبات خارجية) — SHA-256 مع Salt فريد
 // ═══════════════════════════════════════════════════════════════════════════════
-async function sha256Hex(input: string): Promise<string> {
-  const data = new TextEncoder().encode(input)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data)
-  return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('')
-}
-
-function randomSalt(length = 16): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(length))
-  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('')
-}
-
-function toHex(buf: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('')
-}
-
-// PBKDF2-SHA256 بعدد جولات مرتفع — أبطأ بكثير على المهاجم (كسر القوة الغاشمة)
-// من SHA-256 بجولة واحدة، وبدون أي مكتبة خارجية (Web Crypto المدمجة).
-const PBKDF2_ITERATIONS = 100_000
-async function pbkdf2Hex(plain: string, salt: string, iterations = PBKDF2_ITERATIONS): Promise<string> {
-  const keyMaterial = await crypto.subtle.importKey('raw', new TextEncoder().encode(plain), 'PBKDF2', false, ['deriveBits'])
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations, hash: 'SHA-256' },
-    keyMaterial, 256,
-  )
-  return toHex(bits)
-}
-
-// يُنتج قيمة بالشكل pbkdf2$iterations$salt$hash لتُخزَّن في عمود password
-async function hashPassword(plain: string): Promise<string> {
-  const salt = randomSalt()
-  const hash = await pbkdf2Hex(plain, salt)
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${salt}$${hash}`
-}
-
-// يعيد true إن كانت القيمة المخزَّنة تحتاج إعادة تجزئة إلى الصيغة الأحدث (ترقية شفّافة)
-export function needsRehash(stored: string): boolean {
-  return !stored.startsWith('pbkdf2$')
-}
-
-// يتحقق من كلمة السر مقابل المخزَّن — يدعم كل الصيغ للتوافق أثناء الانتقال:
-//  pbkdf2$iter$salt$hash (الأحدث) · salt:hash (SHA-256 قديم) · نص عادي (أقدم)
-async function verifyPassword(plain: string, stored: string): Promise<boolean> {
-  if (!stored) return false
-  if (stored.startsWith('pbkdf2$')) {
-    const [, iterStr, salt, hash] = stored.split('$')
-    const computed = await pbkdf2Hex(plain, salt, parseInt(iterStr, 10) || PBKDF2_ITERATIONS)
-    return computed === hash
-  }
-  if (stored.includes(':')) {
-    const [salt, hash] = stored.split(':')
-    return (await sha256Hex(salt + plain)) === hash
-  }
-  // كلمة سر قديمة بنص عادي (توافق خلفي فقط)
-  return plain === stored
-}
-
 const SUPABASE_URL = "https://fjeyhpasqhhqebqmhcmy.supabase.co"
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqZXlocGFzcWhocWVicW1oY215Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNTYyMDcsImV4cCI6MjA5NTgzMjIwN30.0eluGIJX-9QGgjsD_ipk1z688aWLW2fiuxqmeFGx4WI"
 
@@ -185,111 +129,27 @@ export interface DBWalletTransaction {
 // ═══════════════════════════════════════════════════════════════════════════════
 // USERS
 // ═══════════════════════════════════════════════════════════════════════════════
-export async function registerUser(d: {
-  username: string; emall: string; password?: string; phone?: string
-  country?: string; role?: string; pi_uid?: string; store_name?: string; website_url?: string
-}): Promise<DBUser> {
+// حساب جديد لهويّة Pi. لا كلمة سرّ ولا بريد من المستخدم: شرط الإدراج في Pi
+// يمنع أي دخول آخر. البريد هنا اصطناعي مشتقّ من الـuid، ووظيفته الوحيدة فتح
+// جلسة Supabase كي تعمل سياسات RLS؛ وكلمته عشوائية لا تُحفظ ولا يعرفها أحد.
+async function registerPiUser(d: { username: string; emall: string; pi_uid: string }): Promise<DBUser> {
   const existing = await getUserByEmail(d.emall)
   if (existing) return existing
 
-  // منع إنشاء أكثر من حساب بنفس معرّف Pi الحقيقي — يحل "يمكن إنشاء أكثر من حساب"
-  if (d.pi_uid) {
-    const existingByPi = await getUserByPiUid(d.pi_uid)
-    if (existingByPi) return existingByPi
-  }
-
-  const role = d.role ?? 'buyer'
-
-  // 1) إنشاء حساب Supabase Auth حقيقي أولاً — هذا ما يربط الهوية فعلياً بـ RLS
-  const authPassword = d.password || crypto.randomUUID()
-  const { data: authData } = await supabase.auth.signUp({ email: d.emall, password: authPassword })
-
-  // قبول تلقائي فوري للتجار: إن استوفى الحساب شروط التحقق الأساسية (اسم متجر + بلد
-  // أو موقع) عند التسجيل مباشرة، يُفعَّل فوراً دون أي انتظار للمراجعة اليدوية
-  const meetsAutoApproval = role === 'buyer' || !!(d.store_name && (d.country || d.website_url))
-  const status = meetsAutoApproval ? 'active' : 'pending'
-
-  const row: Record<string, any> = {
-    username: d.username, emall: d.emall,
-    role, status,
-    wallet_balance: 0, profile: {},
+  const { data: authData } = await supabase.auth.signUp({ email: d.emall, password: crypto.randomUUID() })
+  const { data, error } = await supabase.from('users').insert({
+    username: d.username, emall: d.emall, pi_uid: d.pi_uid,
+    role: 'buyer', status: 'active', wallet_balance: 0, profile: {},
     auth_id: authData?.user?.id || null,
-  }
-  // NOTE: the password is NOT stored on the users row. It goes into the locked
-  // user_secrets vault via a SECURITY DEFINER RPC below, so the hash is never
-  // world-readable.
-  if (d.phone)        row.phone        = d.phone
-  if (d.country)      row.country      = d.country
-  if (d.pi_uid)       row.pi_uid       = d.pi_uid
-  if (d.store_name)   row.store_name   = d.store_name
-  if (d.website_url)  row.website_url  = d.website_url
-
-  // stores the password in the vault for the freshly-created account (guarded:
-  // first-time only, so it can't hijack an existing/Pi account)
-  const setSecret = async (userId?: string) => {
-    if (userId && d.password) {
-      try { await supabase.rpc('dabia_set_initial_secret', { p_user_id: Number(userId), p_password: d.password }) } catch {}
-    }
-  }
-
-  const { data, error } = await supabase.from('users').insert(row).select(USER_PUBLIC_COLS).single()
-  if (!error && data) { await setSecret((data as DBUser).id); return data as DBUser }
-
-  if (error?.message.includes('column')) {
-    const { data: d2, error: e2 } = await supabase
-      .from('users')
-      .insert({ username: d.username, emall: d.emall, role, status })
-      .select(USER_PUBLIC_COLS).single()
-    if (e2) throw new Error(e2.message)
-    await setSecret((d2 as DBUser).id)
-    return d2 as DBUser
-  }
-  throw new Error(error?.message || 'Registration failed')
+  }).select(USER_PUBLIC_COLS).single()
+  if (error || !data) throw new Error(error?.message || 'Could not create your account')
+  return data as DBUser
 }
 
 export async function getUserByEmail(emall: string): Promise<DBUser | null> {
   try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('emall', emall).maybeSingle(); return data as DBUser | null } catch { return null }
 }
 
-// تسجيل الدخول لحساب موجود فعلاً بالإيميل وكلمة السر — هذا ما كان مفقوداً تماماً
-export async function loginWithEmailPassword(email: string, password: string): Promise<{ ok: boolean; user?: DBUser; error?: string }> {
-  try {
-    // Credentials are verified inside the locked vault (SECURITY DEFINER RPC);
-    // the password hash never reaches the browser. Legacy formats are upgraded
-    // to pbkdf2 server-side on success.
-    const { data, error } = await supabase.rpc('dabia_login', { p_email: email, p_password: password })
-    if (error) return { ok: false, error: error.message }
-    const res = (data ?? {}) as { ok?: boolean; reason?: string; user?: DBUser }
-    if (!res.ok || !res.user) {
-      const msg = res.reason === 'no_account' ? 'No account found with this email'
-        : res.reason === 'no_password' ? "This account has no password set. Use 'Forgot Password' to set one."
-        : 'Incorrect password'
-      return { ok: false, error: msg }
-    }
-    const user = res.user
-
-    // إنشاء جلسة Supabase Auth حقيقية — أساس عمل كل سياسات RLS والحمايات
-    // (auth.uid() يعتمد على جلسة فعلية). مع التأكيد التلقائي للبريد تُنشأ الجلسة
-    // فوراً. الحسابات القديمة (بلا حساب Auth) يُنشأ لها الآن تلقائياً وبصمت.
-    let { error: authError } = await supabase.auth.signInWithPassword({ email, password })
-    if (authError) {
-      await supabase.auth.signUp({ email, password })
-      // بعض الإعدادات تتطلب دخولاً صريحاً بعد الإنشاء
-      await supabase.auth.signInWithPassword({ email, password }).catch(() => {})
-    }
-
-    // ربط الحساب بهويته عبر دالة آمنة (تطابق البريد) — تعمل حتى للصفوف غير المربوطة
-    if (user.id) {
-      try { await supabase.rpc('link_auth_id', { p_user_id: Number(user.id) }) } catch {}
-      const fresh = await getUserById(user.id)
-      if (fresh) return { ok: true, user: fresh }
-    }
-
-    return { ok: true, user }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Login failed" }
-  }
-}
 export async function getUserById(id: string): Promise<DBUser | null> {
   try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('id', id).maybeSingle(); return data as DBUser | null } catch { return null }
 }
@@ -306,7 +166,7 @@ export async function loginOrRegisterWithPi(piUid: string, piUsername: string): 
 
     const uname = (piUsername || `pi_${piUid.slice(0, 8)}`).trim()
     const synthEmail = `pi.${piUid.replace(/[^a-zA-Z0-9]/g, "").toLowerCase()}@pi.dabia.app`
-    let u = await registerUser({ username: uname, emall: synthEmail, role: "buyer", pi_uid: piUid })
+    let u = await registerPiUser({ username: uname, emall: synthEmail, pi_uid: piUid })
     u = await tryAutoVerify(u)
     return { ok: true, user: u }
   } catch (e) {
@@ -317,8 +177,9 @@ export async function getUserByAuthId(auth_id: string): Promise<DBUser | null> {
   try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('auth_id', auth_id).maybeSingle(); return data as DBUser | null } catch { return null }
 }
 
+// الأقدم عند التكرار — نفس قاعدة الخادم في lib/dabia/identity.ts.
 export async function getUserByPiUid(pi_uid: string): Promise<DBUser | null> {
-  try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('pi_uid', pi_uid).maybeSingle(); return data as DBUser | null } catch { return null }
+  try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('pi_uid', pi_uid).order('id', { ascending: true }).limit(1); return (data?.[0] as DBUser | undefined) ?? null } catch { return null }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -461,30 +322,6 @@ export async function setHideLocation(userId: string, hide: boolean, piUid?: str
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// SECURITY — تغيير كلمة السر بالتحقق الحقيقي من كلمة السر الحالية أولاً
-// ═══════════════════════════════════════════════════════════════════════════════
-export async function changePassword(userId: string, currentPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
-  try {
-    if (newPassword.length < 6) return { ok: false, error: 'New password must be at least 6 characters' }
-
-    // Verify current + store new entirely inside the locked vault (server-side,
-    // SECURITY DEFINER). The password hash never touches the browser.
-    const { data, error } = await supabase.rpc('dabia_change_password', {
-      p_user_id: Number(userId), p_current: currentPassword, p_new: newPassword,
-    })
-    if (error) return { ok: false, error: error.message }
-    if (data !== true) return { ok: false, error: 'Current password is incorrect' }
-
-    // Keep the Supabase Auth credential in sync if a session exists (optional).
-    try { await supabase.auth.updateUser({ password: newPassword }) } catch {}
-
-    return { ok: true }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Failed to change password' }
-  }
-}
-
 // حذف الحساب نهائياً — معيار أساسي مطلوب بكل التطبيقات العالمية (GDPR وغيره)
 export async function deleteAccount(userId: string): Promise<boolean> {
   try {
@@ -552,7 +389,8 @@ export interface DBComment {
 // بـ service_role). الجدولان مُغلقان للكتابة أمام العميل — القراءة عامة.
 async function socialApi<T>(action: string, payload: Record<string, any> = {}): Promise<T | null> {
   try {
-    const headers = await buildAuthHeaders()
+    // الملكية قد تقع على حساب أقدم لنفس الشخص، ولا يُثبت ذلك إلا رمز Pi.
+    const headers = await buildAuthHeaders({ withPi: true })
     const res = await fetch('/api/dabia/social', {
       method: 'POST', headers, body: JSON.stringify({ action, ...payload }),
     })
@@ -683,7 +521,25 @@ export async function rejectUser(id: string): Promise<DBUser | null> {
 // يرفق شارة البائع (نوع الحساب) بكل منتج بجلب دفعة واحدة لأنواع حسابات البائعين
 // المميّزين. المصدر الوحيد للحقيقة هو عمود users.account_type الذي يضبطه الخادم بعد
 // الاشتراك المدفوع — فتظهر العلامة الرسمية/المميّزة على البطاقات فعلياً لا كواجهة.
+// منتجات البذور الستة صورتها رمز تعبيري. نعرض لها صورة فعلية (Unsplash License)
+// ولا نلمس منتجاً له بائع: صورته من مسؤوليّته وحده.
+const SEED_PHOTOS: Record<string, string> = {
+  'Wireless Earbuds Pro': '/products/wireless-earbuds-pro.jpg',
+  'Smart Watch Pro':      '/products/smart-watch-pro.jpg',
+  'Yoga Mat Premium':     '/products/yoga-mat-premium.jpg',
+  'Coffee Maker Deluxe':  '/products/coffee-maker-deluxe.jpg',
+  'Organic T-Shirt':      '/products/organic-t-shirt.jpg',
+  'Power Bank 20000mAh':  '/products/power-bank-20000mah.jpg',
+}
+// رابط كامل لا مسار: أكثر من عشرة مواضع في الواجهة تعرف الصورة من "http".
+function seedPhoto(name: string | undefined, image: string | undefined): string | undefined {
+  const path = name ? SEED_PHOTOS[name] : undefined
+  if (!path || image?.startsWith('http') || typeof window === 'undefined') return image
+  return window.location.origin + path
+}
+const withOrderPhoto = (o: DBOrder): DBOrder => ({ ...o, product_image: seedPhoto(o.product_name, o.product_image) })
 export async function attachSellerAccountTypes(list: DBProduct[]): Promise<DBProduct[]> {
+  list = list.map(p => p.seller_user_id ? p : { ...p, image: seedPhoto(p.name, p.image) })
   const ids = Array.from(new Set(list.map(p => p.seller_user_id).filter(Boolean))) as string[]
   if (ids.length === 0) return list
   try {
@@ -704,12 +560,23 @@ export async function attachSellerAccountTypes(list: DBProduct[]): Promise<DBPro
   } catch { return list }
 }
 
+// سكربت البذور نُفّذ خمس مرّات، فتكرّر نفس المنتج خمساً في المتجر. يُصلحه
+// db/fix-catalogue.sql نهائياً؛ وحتى يُنفَّذ نُخفي النسخ هنا. المنتج الذي له
+// بائع لا يُمسّ أبداً، ولو تطابق اسمه.
+function hideSeedCopies(rows: DBProduct[]): DBProduct[] {
+  const seen = new Set<string>()
+  return rows.filter(r => {
+    if (r.seller_user_id) return true
+    const key = `${r.name}|${r.price}`
+    return seen.has(key) ? false : (seen.add(key), true)
+  })
+}
 export async function getProducts(o: { category?: string; limit?: number; search?: string } = {}): Promise<DBProduct[]> {
   try {
     let q = supabase.from('products').select('*').eq('active', true).order('created_at', { ascending: false }).limit(o.limit ?? 50)
     if (o.category) q = q.eq('category', o.category)
     if (o.search)   q = q.ilike('name', `%${o.search}%`)
-    const { data } = await q; return await attachSellerAccountTypes((data ?? []) as DBProduct[])
+    const { data } = await q; return await attachSellerAccountTypes(hideSeedCopies((data ?? []) as DBProduct[]))
   } catch { return [] }
 }
 // كل كتابة على المنتجات تمرّ عبر /api/dabia/products (مصادقة + ملكية بـ service_role).
@@ -1200,79 +1067,6 @@ export async function deleteProduct(id: string): Promise<boolean> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// EMAIL VERIFICATION — تأكيد البريد برمز حقيقي عبر Supabase Auth
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// إرسال رمز التحقق (OTP) إلى البريد الحقيقي عبر نظام Supabase Auth المدمج
-export async function sendVerificationCode(email: string): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { shouldCreateUser: true }, // يسمح بإرسال الرمز حتى لو الإيميل غير مسجّل في auth بعد
-    })
-    if (error) return { ok: false, error: error.message }
-    return { ok: true }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Failed to send code' }
-  }
-}
-
-// التحقق من الرمز المُدخل من المستخدم مقابل ما أرسله Supabase
-export async function verifyEmailCode(email: string, code: string): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const { data, error } = await supabase.auth.verifyOtp({
-      email,
-      token: code,
-      type: 'email',
-    })
-    if (error) return { ok: false, error: error.message }
-    if (!data.session && !data.user) return { ok: false, error: 'Invalid or expired code' }
-    return { ok: true }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Verification failed' }
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// PASSWORD RESET — إعادة تعيين كلمة السر برمز حقيقي عبر Supabase Auth
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// إرسال رمز إعادة تعيين كلمة السر للبريد الحقيقي
-export async function sendPasswordResetCode(email: string): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { shouldCreateUser: false }, // فقط لمستخدم موجود بالفعل
-    })
-    if (error) return { ok: false, error: error.message }
-    return { ok: true }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Failed to send code' }
-  }
-}
-
-// التحقق من رمز إعادة التعيين، ثم تحديث كلمة السر في جدول users نفسه
-export async function resetPasswordWithCode(email: string, code: string, newPassword: string): Promise<{ ok: boolean; error?: string }> {
-  try {
-    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' })
-    if (error) return { ok: false, error: error.message }
-    if (!data.session && !data.user) return { ok: false, error: 'Invalid or expired code' }
-
-    // Store the new password in the locked vault, authorized by the OTP-verified
-    // session (the RPC uses auth.email(), not a client-supplied id).
-    const { data: done, error: rpcErr } = await supabase.rpc('dabia_reset_password', { p_new: newPassword })
-    if (rpcErr) return { ok: false, error: rpcErr.message }
-    if (done !== true) return { ok: false, error: 'Failed to update password. Please retry the reset.' }
-
-    // keep the Supabase Auth credential in sync when possible
-    try { await supabase.auth.updateUser({ password: newPassword }) } catch {}
-    return { ok: true }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Reset failed' }
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
 // ORDERS
 // ═══════════════════════════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1328,18 +1122,18 @@ export async function createOrder(d: DBOrder): Promise<DBOrder> {
 // طلبات المشتري — يتابع كل مشترياته
 export async function getOrdersByBuyer(_bid: string): Promise<DBOrder[]> {
   const res = await ordersApi<{ orders?: DBOrder[] }>('listBuyer')
-  return res?.orders ?? []
+  return (res?.orders ?? []).map(withOrderPhoto)
 }
 
 // طلبات البائع — يتابع كل ما بِيع من متجره ويُحدّث حالته
 export async function getOrdersBySeller(_sellerId: string): Promise<DBOrder[]> {
   const res = await ordersApi<{ orders?: DBOrder[] }>('listSeller')
-  return res?.orders ?? []
+  return (res?.orders ?? []).map(withOrderPhoto)
 }
 
 export async function getOrderById(id: string): Promise<DBOrder | null> {
   const res = await ordersApi<{ order?: DBOrder | null }>('getById', { id })
-  return res?.order ?? null
+  return res?.order ? withOrderPhoto(res.order) : null
 }
 
 // البائع يُحدّث حالة الطلب (قيد التحضير → شُحن → تم التسليم) — تتبع حقيقي.
@@ -1361,7 +1155,7 @@ export async function confirmOrderReceived(orderId: string): Promise<boolean> {
 // تتبّع طلب برقمه — متاح للطرفين لمتابعة الشحنة
 export async function getOrderByNumber(orderNumber: string): Promise<DBOrder | null> {
   const res = await ordersApi<{ order?: DBOrder | null }>('getByNumber', { orderNumber })
-  return res?.order ?? null
+  return res?.order ? withOrderPhoto(res.order) : null
 }
 
 // المشتري يطلب إلغاء/استرداد — يُعاد مبلغ الضمان المحتجز للمشتري (escrow refunded)
@@ -1763,13 +1557,19 @@ export async function getSocialFeed(scope: 'foryou' | 'following', userId?: stri
       p_user: userId ? Number(userId) : null, p_scope: scope, p_limit: limit,
     })
     if (error || !data) return []
-    return await attachAuthorAccountTypes(data as DBPost[])
+    return (await attachAuthorAccountTypes(data as DBPost[])).map(p => p.product_snapshot
+      ? { ...p, product_snapshot: { ...p.product_snapshot, image: seedPhoto(p.product_snapshot.name, p.product_snapshot.image) } } : p)
   } catch { return [] }
 }
 
 export async function deletePost(postId: string): Promise<boolean> {
   const res = await socialApi<{ ok?: boolean }>('deletePost', { postId })
   return !!res?.ok
+}
+// حذف كل منشوراتي من كل حساباتي التي يُثبتها Pi. null = فشل، وإلا العدد.
+export async function deleteAllMyPosts(): Promise<number | null> {
+  const res = await socialApi<{ ok?: boolean; deleted?: number }>('deleteAllMyPosts')
+  return res?.ok ? (res.deleted ?? 0) : null
 }
 // تعديل نص منشور/إعلان — صاحبه فقط (يُفرض على الخادم)
 export async function updatePost(postId: string, text: string): Promise<boolean> {

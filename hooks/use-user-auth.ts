@@ -2,11 +2,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  registerUser, getUserById, getUserByPiUid, getUserByAuthId, loginWithEmailPassword,
+  getUserById, getUserByAuthId,
   loginOrRegisterWithPi, updateUser, tryAutoVerify, meetsVerificationRequirements, supabase,
   VERIFICATION_REQUIREMENTS, type DBUser
 } from '@/lib/dabia/db'
-import { setPiAccessToken } from '@/lib/dabia/auth-headers'
+import { setPiAccessToken, setPiWebToken, clearPiToken } from '@/lib/dabia/auth-headers'
 
 export type { DBUser as DabiaUser }
 
@@ -136,28 +136,6 @@ export function useUserAuth() {
     return () => { active = false }
   }, [])
 
-  // ── تسجيل الدخول لحساب موجود فعلاً — هذا ما كان مفقوداً تماماً ──────────
-  const login = useCallback(async (email: string, password: string): Promise<DBUser> => {
-    setLoading(true); setError(null)
-    try {
-      const res = await loginWithEmailPassword(email, password)
-      if (!res.ok || !res.user) {
-        throw new Error(res.error || 'Login failed')
-      }
-      saveCache(res.user)
-      if (res.user.id) localStorage.setItem(K_UID, res.user.id)
-      setUser(res.user)
-      detectAndSaveCountry(res.user, updated => { setUser(updated); saveCache(updated) })
-      return res.user
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Login failed'
-      setError(msg)
-      throw e
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
   // ── دخول/تسجيل بنقرة واحدة عبر Pi Network (اسم/معرّف Pi فقط) ────────────
   // يستدعي Pi.authenticate داخل Pi Browser، ثم يُنشئ/يجلب حساب المشتري تلقائياً
   // بكامل الصلاحيات (شراء، حفظ، تعليق…) بلا بريد أو كلمة سر.
@@ -190,66 +168,20 @@ export function useUserAuth() {
     }
   }, [])
 
-  // ── تسجيل مستخدم جديد ──────────────────────────────────────────────────
-  const register = useCallback(async (
-    emall:    string,
-    role:     string,
-    profile:  Record<string, any>,
-    piInfo?:  { uid?: string; username?: string } // بيانات Pi جاهزة من الصفحة — تمنع استدعاء authenticate مرتين
-  ): Promise<DBUser> => {
-    setLoading(true); setError(null)
-    try {
-      let piUid    = piInfo?.uid      || ''
-      let username = piInfo?.username || ''
-
-      // فقط إذا لم تُمرَّر بيانات Pi جاهزة من الخارج، نحاول جلبها (حالة احتياطية)
-      if (!piUid && typeof window !== 'undefined' && window.Pi) {
-        try {
-          const auth = await window.Pi.authenticate(['username', 'payments'], () => {})
-          piUid    = auth?.user?.uid      || ''
-          username = auth?.user?.username || ''
-        } catch {}
-      }
-
-      // إذا لم يكن داخل Pi Browser — استخدم جزء الإيميل كاسم مؤقت
-      if (!username) username = emall.split('@')[0] || 'User'
-
-      // تحقق أولاً إذا كان pi_uid مسجّلاً مسبقاً (تجنب التكرار)
-      if (piUid) {
-        const existing = await getUserByPiUid(piUid)
-        if (existing) {
-          saveCache(existing)
-          localStorage.setItem(K_UID, existing.id!)
-          setUser(existing)
-          return existing
-        }
-      }
-
-      let u = await registerUser({
-        username,
-        emall,
-        password:   profile.password   || undefined,
-        phone:      profile.phone      || undefined,
-        country:    profile.country    || undefined,
-        role,
-        pi_uid:     piUid              || undefined,
-        store_name: profile.storeName  || profile.companyName || undefined,
-      })
-
-      // ترقية فورية إذا استوفى الشروط (buyer دائماً، وغيره إذا أكمل البيانات)
-      u = await tryAutoVerify(u)
-      saveCache(u)
-      if (u.id) localStorage.setItem(K_UID, u.id)
-      setUser(u)
-      detectAndSaveCountry(u, updated => { setUser(updated); saveCache(updated) })
-      return u
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Registration failed'
-      setError(msg)
-      throw e
-    } finally {
-      setLoading(false)
-    }
+  // ── إكمال Pi Sign-In خارج Pi Browser (من /signin/callback) ───────────────
+  // الرمز يُتحقَّق منه عند Pi نفسها قبل أن يُصدَّق أي اسم أو معرّف.
+  const loginWithPiToken = useCallback(async (token: string, expiresIn: number | null): Promise<DBUser> => {
+    const r = await fetch('https://api.minepi.com/v2/me', { headers: { Authorization: `Bearer ${token}` } })
+    if (!r.ok) throw new Error('Pi could not confirm this sign-in — please try again')
+    const me = await r.json()
+    if (!me?.uid) throw new Error('Could not read your Pi identity — try again')
+    setPiWebToken(token, expiresIn)
+    const res = await loginOrRegisterWithPi(me.uid, me.username || '')
+    if (!res.ok || !res.user) throw new Error(res.error || 'Pi sign-in failed')
+    saveCache(res.user)
+    if (res.user.id) localStorage.setItem(K_UID, res.user.id)
+    setUser(res.user)
+    return res.user
   }, [])
 
   // ── تحديث الملف الشخصي مع إعادة التحقق التلقائي ──────────────────────
@@ -283,6 +215,7 @@ export function useUserAuth() {
     try {
       localStorage.removeItem(K_CACHE)
       localStorage.removeItem(K_UID)
+      clearPiToken()
       await supabase.auth.signOut() // إنهاء الجلسة الحقيقية — وليس فقط مسح الكاش المحلي
     } catch {}
     setUser(null)
@@ -291,7 +224,7 @@ export function useUserAuth() {
 
   return {
     user, loading, error,
-    register, login, loginWithPi, logout, updateProfile, saveProduct,
+    loginWithPi, loginWithPiToken, logout, updateProfile, saveProduct,
     isLoggedIn:          !!user,
     isBuyer:             user?.role === 'buyer',
     isMerchant:          ['merchant','company','factory','agent','service_provider','partner'].includes(user?.role ?? ''),
