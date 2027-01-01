@@ -315,4 +315,15 @@ create or replace view public.orphaned_payments as
   left join public.orders o on o.pi_payment_id = p.pi_payment_id
   where o.id is null;
 
+-- Views run with their owner's rights, so they would show every seller's income
+-- and every buyer's payments to anyone holding the public key. Server only.
+alter view public.seller_trust_stats set (security_invoker = true);
+alter view public.orphaned_payments set (security_invoker = true);
+revoke all on public.seller_trust_stats, public.orphaned_payments from public, anon, authenticated;
+revoke all on public.seller_payouts, public.rate_limits, public.pi_payments_in from anon, authenticated;
+revoke all on function public.dabia_sweep_rate_limits() from public, anon, authenticated;
+grant select on public.seller_trust_stats, public.orphaned_payments to service_role;
+grant all on public.seller_payouts, public.rate_limits, public.pi_payments_in to service_role;
+grant execute on function public.dabia_sweep_rate_limits(), public.dabia_rate_limit(text, integer, integer) to service_role;
+
 commit;

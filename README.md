@@ -112,7 +112,11 @@ correct behaviour, not a fault.
 
 ### Database
 
-Run in order, in the Supabase SQL editor:
+`supabase/migrations/` is what the live database gets: Supabase is linked to
+this repository and applies new files when they reach `main`, each in one
+transaction. Every file first checks that it is running on Dabia's database.
+
+The same changes by hand, in order, in the Supabase SQL editor:
 
 1. `db/lock-down-rpcs.sql` — revokes direct RPC execute from `anon` and
    `authenticated`. **Run this first.**
