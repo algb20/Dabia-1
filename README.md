@@ -119,6 +119,12 @@ Run in order, in the Supabase SQL editor:
 3. `db/fix-catalogue.sql`
 4. `db/auctions-and-group-deals.sql`
 
+`bash db/verify.sh` runs script 2 against a throwaway Postgres 16 cluster —
+twice, to prove re-running is safe — and then asserts on behaviour rather than
+existence: the order trigger decrements stock, cancelling restores it, a
+duplicate `pi_payment_id` is refused, and the orphaned-payments view isolates
+exactly the payment with no order. 14 checks.
+
 ### Tests
 
 ```bash

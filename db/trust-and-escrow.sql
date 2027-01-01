@@ -248,8 +248,6 @@ as $$
   select count(*)::integer from gone;
 $$;
 
-commit;
-
 -- ═══════════════════════════════════════════════════════════════════════════
 -- بعد التشغيل، تحقّق بهذا:
 --
@@ -308,3 +306,5 @@ create or replace view public.orphaned_payments as
   from public.pi_payments_in p
   left join public.orders o on o.pi_payment_id = p.pi_payment_id
   where o.id is null;
+
+commit;
