@@ -147,7 +147,15 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
         status:         "pending",
         reason:         "escrow_auto_release",
       })
-      if (qErr) { out.errors++; continue }
+      // 23505 is the unique index on order_id: a payout for this order is
+      // already queued. That is not a failure — it is this sweep retrying an
+      // order whose payout row was written on an earlier run but whose status
+      // update then failed. Treating the duplicate as fatal stalled it
+      // permanently: the insert could never succeed again, so the order stayed
+      // held forever with a pending payout that the drainer now refuses to pay
+      // because the order never reads released. The money is already owed to
+      // the right seller, so carry on to the update and finish the release.
+      if (qErr && (qErr as any).code !== "23505") { out.errors++; continue }
     }
 
     const { data: claimed, error } = await admin.from("orders").update({
@@ -217,7 +225,33 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   }
 
-  const owed = (pending ?? []).reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
+  // ── لا يُدفع إلا لطلب مُحرَّر فعلاً ──────────────────────────────────
+  // A queued row is not by itself permission to pay. Both writers insert the
+  // payout before they mark the order released, deliberately, so that money
+  // is never owed to nobody — which leaves a window where the row exists and
+  // the order update then fails, or its compare-and-set matches nothing
+  // because something else moved the order first. The order stays "held",
+  // the buyer can still dispute it and be refunded, and this queue would
+  // have paid the seller anyway: the same Pi twice.
+  //
+  // One batched query, not one per payout. Anything whose order is not
+  // released is left pending rather than cancelled — the sweep may well
+  // release it on a later run, and a row held back loses nobody anything.
+  let payable = pending ?? []
+  let withheld = 0
+  if (payable.length) {
+    const { data: releasedOrders } = await admin
+      .from("orders")
+      .select("id")
+      .in("id", payable.map((p) => p.order_id))
+      .eq("escrow_status", "released")
+    const releasedIds = new Set((releasedOrders ?? []).map((o) => o.id))
+    const before = payable.length
+    payable = payable.filter((p) => releasedIds.has(p.order_id))
+    withheld = before - payable.length
+  }
+
+  const owed = payable.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
 
   if (!payoutsEnabled()) {
     // Report, do not pretend. The queue is intact and nothing is lost; it
@@ -225,7 +259,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       drained: 0,
-      queued: pending?.length ?? 0,
+      queued: payable.length,
+      withheld,
       owed: Number(owed.toFixed(7)),
       blocked: "PI_WALLET_PRIVATE_SEED is not set, so no App-to-User payment can be signed.",
     })
@@ -243,7 +278,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       drained: 0,
-      queued: pending?.length ?? 0,
+      queued: payable.length,
+      withheld,
       owed: Number(owed.toFixed(7)),
       blocked: "The wallet seed is set but pi-backend is not installed. Run: npm install pi-backend",
     })
@@ -261,7 +297,7 @@ export async function GET(req: NextRequest) {
 
   const results: Array<{ id: number; ok: boolean; detail: string }> = []
 
-  for (const row of pending ?? []) {
+  for (const row of payable) {
     // Claim first. A second invocation of this route, or the next cron tick
     // firing while this one is still running, must not pick the same row up.
     const { data: claimed } = await admin
