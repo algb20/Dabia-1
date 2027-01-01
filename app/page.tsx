@@ -445,9 +445,10 @@ const HIGH_VALUE = 500
 const LIVE_TRADING_ENABLED = false
 
 // ─── شبكة المنتجات ──────────────────────────────────────────────────────────
-// سبع صور في الصفّ على كل الشاشات، والباقي بالتمرير. 105 = 15 صفّاً كاملاً.
-const HOME_COLS = 7
-const HOME_PAGE = HOME_COLS * 15
+// ستة منتجات في الصفّ على كل الشاشات، والباقي بالتمرير. سبعة لا تترك على الهاتف
+// عرضاً يكفي لاسم وسعر مقروءين تحت الصورة. 96 = 16 صفّاً كاملاً.
+const HOME_COLS = 6
+const HOME_PAGE = HOME_COLS * 16
 // داخل صفحة المنتج: أربع في الصفّ.
 const RELATED_PAGE = 4 * 8
 
@@ -577,17 +578,21 @@ const SkeletonCard = memo(function SkeletonCard() {
 })
 
 // ─── Product card ─────────────────────────────────────────────────────────────
-// مصغّرة شبكة الرئيسية (7 في الصفّ): صورة على الهاتف، واسم وسعر حين تتّسع الشاشة.
+// بطاقة شبكة الرئيسية: صورة وتحتها الاسم والسعر والتقييم إن وُجد. الضغط يفتح بقيّة التفاصيل.
 const ProductThumb = memo(function ProductThumb({ product: p, onOpen }: { product: Product; onOpen: (p: Product) => void }) {
+  const off = p.originalPrice ? Math.round((1 - p.price / p.originalPrice) * 100) : 0
   return (
     <button type="button" onClick={() => onOpen(p)} aria-label={`${p.name}, ${fmtPi(p.price)}`}
-      className="min-w-0 overflow-hidden rounded-md border border-border bg-card text-start transition-transform active:scale-95 lg:rounded-xl">
-      <div className="aspect-square overflow-hidden bg-secondary/30">
+      className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card text-start transition-transform active:scale-95 lg:rounded-xl">
+      <div className="relative aspect-square w-full overflow-hidden bg-secondary/30">
         <ProductMedia src={p.image} alt="" className="h-full w-full object-cover" emojiClassName="text-xl lg:text-4xl" />
+        {off > 0 && <span className="absolute start-0.5 top-0.5 rounded bg-emerald-700 px-1 text-[9px] font-black text-white">-{off}%</span>}
       </div>
-      <div className="hidden p-1.5 lg:block">
-        <p dir="auto" className="truncate text-[10px] font-semibold rtl:text-right">{p.name}</p>
-        <p className="text-[11px] font-black text-amber-400">{fmtPi(p.price)}</p>
+      {/* السعر في أسفل البطاقة دائماً، فتتحاذى الأسعار في الصفّ مهما اختلف طول الاسم. */}
+      <div className="flex w-full flex-1 flex-col px-0.5 py-1 lg:p-2">
+        <p dir="auto" className="line-clamp-3 break-words text-[9.5px] font-semibold leading-[1.35] rtl:text-right lg:text-[12px]">{p.name}</p>
+        {p.reviewProof && <p className="flex items-center gap-0.5 text-[9px] font-bold text-muted-foreground lg:text-[11px]"><Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" aria-hidden />{p.reviewProof.rating}</p>}
+        <p className="mt-auto truncate pt-0.5 text-[11px] font-black text-amber-400 lg:text-[13px]">{fmtPi(p.price)}</p>
       </div>
     </button>
   )
@@ -835,7 +840,7 @@ function RelatedGrid({ items, onOpen }: { items: Product[]; onOpen: (p: Product)
             <ProductMedia src={sp.image} alt={sp.name} className="h-full w-full object-cover" emojiClassName="text-2xl" />
           </div>
           <div className="p-1.5">
-            <p dir="auto" className="line-clamp-2 min-h-[2.5em] text-[10px] font-semibold leading-tight rtl:text-right">{sp.name}</p>
+            <p dir="auto" className="line-clamp-2 min-h-[2.7em] text-[10px] font-semibold leading-[1.35] rtl:text-right">{sp.name}</p>
             <p className="text-[11px] font-black text-amber-400">{fmtPi(sp.price)}</p>
           </div>
         </button>
@@ -3101,11 +3106,15 @@ function HomeTab() {
   const [selected, setSelectedRaw] = useState<Product | null>(null)
   const scrollBack = useRef(0)
   const setSelected = useCallback((p: Product | null) => {
-    if (p) scrollBack.current = window.scrollY
+    if (p) {
+      scrollBack.current = window.scrollY
+      // زرّ الرجوع يجعل المتصفّح يستعيد موضعاً حفظه هو (أعلى الصفحة) بعد استعادتنا.
+      try { history.scrollRestoration = "manual" } catch {}
+    }
     setSelectedRaw(p)
   }, [])
   const isOpen = !!selected
-  useLayoutEffect(() => { window.scrollTo(0, isOpen ? 0 : scrollBack.current) }, [isOpen])
+  useLayoutEffect(() => { window.scrollTo({ top: isOpen ? 0 : scrollBack.current, behavior: "instant" }) }, [isOpen])
   const [showNearPicker, setShowNearPicker] = useState(false)
   const catalogue               = useCatalogue(category, sort, HOME_PAGE)
   const { user: homeUser }      = useUserAuth()
@@ -3306,9 +3315,9 @@ function HomeTab() {
         {catalogue.pages > 0 && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{`${catalogue.items.length}${catalogue.hasMore ? "+" : ""} products`}</span>}
       </div>
 
-      <div className="grid grid-cols-7 gap-1 lg:gap-2">
+      <div className="-mx-2 grid grid-cols-6 gap-1 lg:mx-0 lg:gap-2">
         {catalogue.isLoading
-          ? Array.from({ length: HOME_COLS * 4 }).map((_, i) => <div key={i} className="aspect-square animate-pulse rounded-md bg-secondary" />)
+          ? Array.from({ length: HOME_COLS * 4 }).map((_, i) => <div key={i} className="aspect-[4/7] animate-pulse rounded-lg bg-secondary" />)
           : catalogue.items.map(p => <ProductThumb key={p.id} product={p} onOpen={setSelected} />)}
       </div>
       <LoadMore cat={catalogue} label="Loading more products" />
