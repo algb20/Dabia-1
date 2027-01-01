@@ -41,6 +41,14 @@ alter table public.orders
 
 alter table public.orders
   add column if not exists escrow_released_at timestamptz;
+-- A new column fills old rows with its default, so an order nobody paid for
+-- would read as held money and could later be paid out. Only orders that carry
+-- a payment keep 'held'.
+update public.orders o
+   set escrow_status = null
+ where o.escrow_status = 'held'
+   and o.pi_payment_id is null
+   and coalesce(to_jsonb(o) ->> 'pi_tx_id', '') = '';
 
 -- Only the three states the code knows how to reason about.
 do $$
