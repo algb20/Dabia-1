@@ -355,12 +355,6 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      void notify(admin, {
-        userId: order.seller_user_id, kind: "payment",
-        title: "The buyer confirmed receipt",
-        body: `${pi(order.total_price)} for "${order.product_name ?? "your order"}" has been released to you.`,
-      })
-
       const { error } = await admin.from("orders").update({
         status: "delivered",
         escrow_status: "released",
@@ -368,6 +362,18 @@ export async function POST(req: NextRequest) {
         tracking_note: "Receipt confirmed by buyer — payment released to seller",
         updated_at: new Date().toISOString(),
       }).eq("id", order.id).eq("escrow_status", "held")   // compare-and-set
+
+      // Only once the order actually moved. Told before the update, a seller
+      // would read "released to you" for a release that then failed to
+      // record — the compare-and-set can legitimately match nothing if
+      // something else released it first.
+      if (!error) {
+        void notify(admin, {
+          userId: order.seller_user_id, kind: "payment",
+          title: "The buyer confirmed receipt",
+          body: `${pi(order.total_price)} for "${order.product_name ?? "your order"}" has been released to you.`,
+        })
+      }
 
       return NextResponse.json({ ok: !error })
     }
@@ -519,7 +525,23 @@ export async function POST(req: NextRequest) {
 
       const { data: dOrder } = await admin.from("orders")
         .select("user_id, total_price").eq("id", dispute.order_id).maybeSingle()
-      if (dOrder) {
+
+      // The refund has to land before the buyer is told it has. The
+      // compare-and-set below can legitimately match nothing — something
+      // else may have released or refunded the order first — and a buyer
+      // reading "being returned to you" for a refund that never recorded
+      // is worse than one who reads nothing.
+      let refundLanded = false
+      if (outcome === "refunded") {
+        // Money back, and the stock trigger puts the unit back on the shelf.
+        const { error: refundErr } = await admin.from("orders").update({
+          status: "cancelled", escrow_status: "refunded",
+          tracking_note: "Refunded after dispute", updated_at: new Date().toISOString(),
+        }).eq("id", dispute.order_id).eq("escrow_status", "held")
+        refundLanded = !refundErr
+      }
+
+      if (dOrder && (outcome !== "refunded" || refundLanded)) {
         void notify(admin, {
           userId: dOrder.user_id,
           kind: outcome === "refunded" ? "refund" : "dispute",
@@ -528,14 +550,6 @@ export async function POST(req: NextRequest) {
             ? `${pi(dOrder.total_price)} is being returned to you for order #${dispute.order_id}.`
             : `The seller marked order #${dispute.order_id} resolved.${note ? ` They said: ${note}` : ""}`,
         })
-      }
-
-      if (outcome === "refunded") {
-        // Money back, and the stock trigger puts the unit back on the shelf.
-        await admin.from("orders").update({
-          status: "cancelled", escrow_status: "refunded",
-          tracking_note: "Refunded after dispute", updated_at: new Date().toISOString(),
-        }).eq("id", dispute.order_id).eq("escrow_status", "held")
       }
 
       return NextResponse.json({ dispute: data })

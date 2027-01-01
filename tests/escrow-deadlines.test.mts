@@ -91,5 +91,29 @@ check("مفرد صحيح",
 check("بلا مهلة → بلا عدّاد",
   escrowCountdown({ action: "hold", reason: "x", dueAt: null }, NOW), null)
 
+
+// ── النزاع يُسكت العدّاد، لا يُبطئه ───────────────────────────────────
+// صنف العطل الذي أصاب صفحة الطلبات: has_open_dispute ليس عموداً على
+// orders — المسح يحسبه من order_disputes — فوصل undefined إلى الصفحة،
+// فظلّ العدّاد يعدّ نحو «سيُحرَّر للبائع» والمال مُجمَّد فعلاً.
+{
+  const delivered = {
+    created_at: ago(9),
+    escrow_status: "held",
+    status: "delivered",
+    status_history: [{ status: "delivered", at: ago(5) }],
+  }
+  const free = escrowVerdict(delivered as any, NOW)
+  check("بلا نزاع: ثمّة عدّاد", escrowCountdown(free, NOW) !== null, true)
+
+  const frozen = escrowVerdict({ ...delivered, has_open_dispute: true } as any, NOW)
+  check("نزاع مفتوح: القرار حجز", frozen.action, "hold")
+  check("نزاع مفتوح: لا عدّاد إطلاقاً", escrowCountdown(frozen, NOW), null)
+
+  // القيمة الغائبة يجب ألّا تُقرأ نزاعاً — وهو ما جعل العطل صامتاً
+  const absent = escrowVerdict({ ...delivered, has_open_dispute: undefined } as any, NOW)
+  check("has_open_dispute غائبة = كأنها false", absent.action, free.action)
+}
+
 console.log(`\nنجح ${pass} · فشل ${fail}\n`)
 process.exit(fail ? 1 : 0)

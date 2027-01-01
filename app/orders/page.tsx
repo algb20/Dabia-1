@@ -171,7 +171,16 @@ function OrderCard({ order, buyerId, onConfirm }: { order: DBOrder; buyerId: str
               unconfirmed delivery releases to the seller, and the one after
               which an unshipped order refunds. */}
           {order.escrow_status === "held" && (() => {
-            const v = escrowVerdict(order as any, Date.now())
+            // has_open_dispute is not a column on orders — the payout sweep
+            // computes it from order_disputes. This page has the dispute in
+            // hand already, so it has to pass it in, or the countdown keeps
+            // ticking toward "releases to the seller" while the money is in
+            // fact frozen — telling the buyer the opposite of the truth at
+            // the exact moment they are worried about it.
+            const v = escrowVerdict(
+              { ...order, has_open_dispute: dispute?.status === "open" } as any,
+              Date.now(),
+            )
             const left = escrowCountdown(v, Date.now())
             if (!left) return null
             const refunding = v.reason.includes("dispatch")
