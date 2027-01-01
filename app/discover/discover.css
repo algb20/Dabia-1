@@ -5,27 +5,26 @@
    ============================================================================ */
 
 .dsc {
-  /* light (default) — a chosen cool off-white with a faint green bias */
-  --paper: #f4f6f4;
+  /* light — warm neutral, matching the app. It was a green-biased
+     off-white, which made the whole index read olive next to the teal. */
+  --paper: #f8f7f6;
   --card: #ffffff;
-  --card-2: #fbfcfb;
-  --ink: #141a17;
-  --ink-2: #4c5751;
-  --ink-3: #838d86;
-  --line: #e3e6e1;
-  --line-2: #eceee9;
-  --pine: #0b6e5b;        /* primary accent: deep verdigris = verified/trust */
-  --pine-strong: #095748;
-  --pine-tint: #e8f1ee;
-  --brass: #8f7016;       /* restrained gold: authenticity seal only */
-  --brass-tint: #f3ecd6;
-  --pi: #5b45e0;          /* Pi identity, used sparingly */
-  --pi-tint: #ece9fb;
-  --good: #17795e;
-  --warn: #96650f;
-  --bad: #a23b3b;
-  --shadow: 0 1px 2px rgba(20, 26, 23, 0.04), 0 8px 24px rgba(20, 26, 23, 0.05);
-  --shadow-sm: 0 1px 2px rgba(20, 26, 23, 0.05);
+  --card-2: #fbfaf9;
+  --ink: #201b18;
+  --ink-2: #5f554f;
+  --ink-3: #796f67;
+  --line: #e5e3e0;
+  --line-2: #f1f0ee;
+  --pine: #137376;        /* primary accent: deep verdigris = verified/trust */
+  --pine-strong: #0d6268;
+  --pine-tint: #f0f7f7;
+  --brass: #a06308;       /* restrained gold: authenticity seal only */
+  --brass-tint: #fcf6e9;
+  --good: #137652;
+  --warn: #a06308;
+  --bad: #c3231d;
+  --shadow: 0 1px 2px rgba(32, 27, 24, 0.04), 0 8px 24px rgba(32, 27, 24, 0.05);
+  --shadow-sm: 0 1px 2px rgba(32, 27, 24, 0.05);
 
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
@@ -42,20 +41,18 @@
 @media (prefers-color-scheme: dark) {
   .dsc:not([data-dsc-theme="light"]) {
     --paper: #0e1413;
-    --card: #141b19;
-    --card-2: #111815;
-    --ink: #ecefea;
-    --ink-2: #9ba69f;
-    --ink-3: #6c766f;
-    --line: #232c29;
-    --line-2: #1b2320;
+    --card: #191b1f;
+    --card-2: #121317;
+    --ink: #f2f0ee;
+    --ink-2: #aea9a2;
+    --ink-3: #968f85;
+    --line: #292c32;
+    --line-2: #202228;
     --pine: #2fc4a3;
     --pine-strong: #52d3b6;
     --pine-tint: #10231f;
     --brass: #d3ad57;
     --brass-tint: #221d10;
-    --pi: #9c8cff;
-    --pi-tint: #191534;
     --good: #34c5a6;
     --warn: #d0a44e;
     --bad: #e0736f;
@@ -65,20 +62,18 @@
 }
 .dsc[data-dsc-theme="dark"] {
   --paper: #0e1413;
-  --card: #141b19;
-  --card-2: #111815;
-  --ink: #ecefea;
-  --ink-2: #9ba69f;
-  --ink-3: #6c766f;
-  --line: #232c29;
-  --line-2: #1b2320;
+  --card: #191b1f;
+  --card-2: #121317;
+  --ink: #f2f0ee;
+  --ink-2: #aea9a2;
+  --ink-3: #968f85;
+  --line: #292c32;
+  --line-2: #202228;
   --pine: #2fc4a3;
   --pine-strong: #52d3b6;
   --pine-tint: #10231f;
   --brass: #d3ad57;
   --brass-tint: #221d10;
-  --pi: #9c8cff;
-  --pi-tint: #191534;
   --good: #34c5a6;
   --warn: #d0a44e;
   --bad: #e0736f;
@@ -321,8 +316,6 @@ a.d-card:hover { border-color: color-mix(in srgb, var(--pine) 40%, var(--line));
   height: 22px; padding: 0 7px; border-radius: 6px; display: inline-flex; align-items: center;
   background: var(--ink); color: var(--paper);
 }
-.d-pi-chip { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 13px; border-radius: 9px; background: var(--pi-tint); color: var(--pi); font-weight: 600; font-size: 13px; border: 1px solid color-mix(in srgb, var(--pi) 26%, transparent); }
-.d-pi-chip .d-pi-glyph { width: 17px; height: 17px; border-radius: 50%; background: var(--pi); color: #fff; display: grid; place-items: center; font-style: italic; font-weight: 800; font-size: 11px; }
 
 /* ---- product page ---- */
 .d-product { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 40px; padding-top: 34px; }

@@ -4660,7 +4660,7 @@ export default function DabiaApp() {
             <Hexagon className="h-4 w-4 text-black/80" strokeWidth={2.5} />
           </div>
           <span className="text-[15px] font-black tracking-tight" style={{ letterSpacing: "-0.025em" }}>Dabia</span>
-          <span className="rounded-md bg-amber-400/12 px-1.5 py-0.5 text-[9px] font-black text-amber-400 border border-amber-400/20 tracking-wide">π NET</span>
+          <span className="rounded-md bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400 border border-amber-400/20 tracking-wide">π NET</span>
         </div>
 
         {tab === "home" && (
