@@ -17,36 +17,23 @@
 // nothing to do rather than paying twice.
 //
 // ── ما ينقص لتشغيله ─────────────────────────────────────────────────────────
-// A2U needs the app wallet's private seed to sign the blockchain transaction
-// — the REST API cannot do it, only the pi-backend SDK can. Until
-// PI_WALLET_PRIVATE_SEED is set, this route reports what is owed and to whom
-// and changes nothing. It does NOT pretend to pay: a payout that silently
+// A2U needs the app wallet's private seed to sign the blockchain transaction.
+// Until PI_WALLET_PRIVATE_SEED is set, this route reports what is owed and to
+// whom and changes nothing. It does NOT pretend to pay: a payout that silently
 // no-ops is worse than one that is plainly pending, because the seller
-// believes they were paid.
-//
-// pi-backend is NOT a dependency of this project, and is imported here only
-// when payouts are switched on. The only published version pins
-// stellar-sdk@10, which drags in a tree that more than doubled this app's
-// advisory count — too high a price for a feature that cannot run until a
-// secret is added. Install it in the same step as the seed:
-//
-//     npm install pi-backend
-//
-// Upgrading its stellar-sdk is not an option: pi-backend calls
-// StellarSdk.Server, which was removed in v11, so the override breaks
-// payouts at runtime without failing the build.
+// believes they were paid. Signing and the never-twice rules live in
+// lib/dabia/wallet-pay.ts.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { escrowVerdict, type StatusEvent } from "@/lib/dabia/escrow"
 import { notifyMany, pi, type NotifyInput } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
-import { piConfigured } from "@/lib/dabia/pi-platform"
+import { clearUnfinished, payFromWallet, resolveEarlier, SETTLE_MS, walletReady } from "@/lib/dabia/wallet-pay"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-const WALLET_SEED = process.env.PI_WALLET_PRIVATE_SEED
 const CRON_SECRET = process.env.CRON_SECRET
 
 /**
@@ -74,12 +61,11 @@ type SweepOrder = {
 }
 
 
+/** Stop starting payments here, well inside maxDuration: each takes several
+ *  seconds on the chain, and whatever is left stays queued for the next run. */
+const PAY_UNTIL_MS = 30_000
 /** A payout that has failed this many times stops being retried automatically. */
 const MAX_ATTEMPTS = 5
-
-function payoutsEnabled(): boolean {
-  return piConfigured() && typeof WALLET_SEED === "string" && WALLET_SEED.startsWith("S")
-}
 
 /**
  * Only this project's scheduler may drain the queue. Vercel cron requests
@@ -226,11 +212,18 @@ export async function GET(req: NextRequest) {
   // is in the queue this run rather than waiting another day.
   const swept = await sweepEscrow(admin)
 
+  // A run that died after claiming a row left it "sent" for good. Once it is too
+  // old to belong to a live run it goes back in the queue; its saved hash is
+  // what keeps it from being paid again.
+  const stale = new Date(Date.now() - SETTLE_MS).toISOString()
+  await admin.from("seller_payouts").update({ status: "pending" }).eq("status", "sent").lt("updated_at", stale)
+
   const { data: pending, error } = await admin
     .from("seller_payouts")
-    .select("id, order_id, seller_user_id, payee_user_id, amount, attempts")
+    .select("id, order_id, seller_user_id, payee_user_id, amount, attempts, pi_payment_id, pi_tx_id, updated_at")
     .eq("status", "pending")
-    .lt("attempts", MAX_ATTEMPTS)
+    // A signed payment is always followed up, however many attempts it took.
+    .or(`attempts.lt.${MAX_ATTEMPTS},pi_tx_id.not.is.null`)
     .order("created_at", { ascending: true })
     .limit(BATCH)
 
@@ -261,6 +254,7 @@ export async function GET(req: NextRequest) {
       .select("id, escrow_status")
       .in("id", payable.map((p) => p.order_id))
       .in("escrow_status", ["released", "refunded"])
+      .not("pi_payment_id", "is", null)   // never pay out an order Pi took no money for
     const stateOf = new Map((settledOrders ?? []).map((o) => [o.id, o.escrow_status]))
     const before = payable.length
     payable = payable.filter((p) => {
@@ -272,7 +266,7 @@ export async function GET(req: NextRequest) {
 
   const owed = payable.reduce((sum, p) => sum + Number(p.amount ?? 0), 0)
 
-  if (!payoutsEnabled()) {
+  if (!walletReady()) {
     // Report, do not pretend. The queue is intact and nothing is lost; it
     // drains as soon as the wallet seed is configured.
     return NextResponse.json({
@@ -281,90 +275,100 @@ export async function GET(req: NextRequest) {
       queued: payable.length,
       withheld,
       owed: Number(owed.toFixed(7)),
-      blocked: "PI_WALLET_PRIVATE_SEED is not set, so no App-to-User payment can be signed.",
+      blocked: "PI_WALLET_PRIVATE_SEED is missing or not valid, so no App-to-User payment can be signed.",
     })
   }
 
   // ── التصريف: واحدة تلو الأخرى، بمطالبة الصفّ قبل أي اتصال شبكي ──────────
-  // webpackIgnore keeps the bundler from resolving this at build time: the
-  // package is deliberately not a dependency (see the header).
-  let pi: any
-  try {
-    const mod: any = await import(/* webpackIgnore: true */ "pi-backend")
-    const PiNetwork = mod.default ?? mod
-    pi = new PiNetwork(process.env.PI_API_KEY as string, WALLET_SEED as string)
-  } catch {
+  const started = Date.now()
+  const results: Array<{ id: number; ok: boolean; detail: string }> = []
+  const settle = (id: number, paymentId: string, txid: string) => admin.from("seller_payouts").update({
+    status: "settled", pi_payment_id: paymentId || null, pi_tx_id: txid, failure_reason: null,
+    settled_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  }).eq("id", id)
+
+  // An unfinished payment blocks every new one, and one still in doubt means
+  // the wallet must not sign anything else yet.
+  const clear = await clearUnfinished(async (paymentId) => {
+    const { data, error } = await admin.from("seller_payouts")
+      .select("pi_payment_id, pi_tx_id, updated_at").eq("pi_payment_id", paymentId).maybeSingle()
+    if (error) throw new Error("Could not read the payout queue")
+    return data ? { paymentId, txid: data.pi_tx_id, at: Date.parse(data.updated_at) } : null
+  }).catch(() => false)
+  if (!clear) {
     return NextResponse.json({
-      ok: true,
-      drained: 0,
-      queued: payable.length,
-      withheld,
-      owed: Number(owed.toFixed(7)),
-      blocked: "The wallet seed is set but pi-backend is not installed. Run: npm install pi-backend",
+      ok: true, drained: 0, queued: payable.length, withheld, owed: Number(owed.toFixed(7)),
+      blocked: "An earlier payment is not settled yet. Nothing new was sent; the next run checks again.",
     })
   }
 
-  // An A2U payment left unfinished by an earlier crash blocks every new one.
-  // Resolve it before trying to create another, as the SDK docs require.
-  try {
-    const stuck = await pi.getIncompleteServerPayments()
-    for (const p of stuck ?? []) {
-      if (p?.transaction?.txid) await pi.completePayment(p.identifier, p.transaction.txid)
-      else                      await pi.cancelPayment(p.identifier)
-    }
-  } catch { /* if this fails the create below reports ongoing_payment_found */ }
-
-  const results: Array<{ id: number; ok: boolean; detail: string }> = []
-
   for (const row of payable) {
+    if (Date.now() - started > PAY_UNTIL_MS) break
+
+    const earlier = await resolveEarlier({ paymentId: row.pi_payment_id, txid: row.pi_tx_id, at: Date.parse(row.updated_at) })
+    if (earlier?.state === "paid") {
+      await settle(row.id, earlier.paymentId, earlier.txid)
+      results.push({ id: row.id, ok: true, detail: earlier.txid })
+      continue
+    }
+    if (earlier) { results.push({ id: row.id, ok: false, detail: earlier.detail }); continue }
+
+    if (Number(row.attempts ?? 0) >= MAX_ATTEMPTS) {
+      await admin.from("seller_payouts").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", row.id).eq("status", "pending")
+      results.push({ id: row.id, ok: false, detail: "Stopped after too many attempts. Nothing was sent." })
+      continue
+    }
+
     // Claim first. A second invocation of this route, or the next cron tick
     // firing while this one is still running, must not pick the same row up.
+    const attempts = Number(row.attempts ?? 0) + 1
     const { data: claimed } = await admin
       .from("seller_payouts")
-      .update({ status: "sent", attempts: Number(row.attempts ?? 0) + 1, updated_at: new Date().toISOString() })
+      .update({ status: "sent", attempts, pi_payment_id: null, pi_tx_id: null, updated_at: new Date().toISOString() })
       .eq("id", row.id)
       .eq("status", "pending")          // compare-and-set: only one claimant wins
+      .eq("attempts", Number(row.attempts ?? 0))   // and only for the state read above
       .select("id")
       .maybeSingle()
     if (!claimed) continue
 
-    try {
-      const { data: seller } = await admin
-        .from("users").select("pi_uid").eq("id", row.payee_user_id ?? row.seller_user_id).maybeSingle()
-      if (!seller?.pi_uid) throw new Error("The payee has no Pi account to pay")
+    const { data: payee } = await admin
+      .from("users").select("pi_uid").eq("id", row.payee_user_id ?? row.seller_user_id).maybeSingle()
+    const outcome = !payee?.pi_uid
+      ? { state: "failed" as const, detail: "The payee has no Pi account to pay" }
+      : await payFromWallet(
+          { uid: String(payee.pi_uid), amount: Number(row.amount), memo: `Dabia order #${row.order_id}`, metadata: { orderId: row.order_id, payoutId: row.id } },
+          async ({ paymentId, txid }) => {
+            const { data } = await admin.from("seller_payouts")
+              .update({ pi_payment_id: paymentId, pi_tx_id: txid, updated_at: new Date().toISOString() })
+              .eq("id", row.id).eq("status", "sent").select("id").maybeSingle()
+            return !!data
+          },
+        ).catch((e) => ({ state: "failed" as const, detail: e instanceof Error ? e.message : "Unknown payout failure" }))
 
-      const paymentId: string = await pi.createPayment({
-        amount:   Number(row.amount),
-        memo:     `Dabia order #${row.order_id}`,
-        metadata: { orderId: row.order_id, payoutId: row.id },
-        uid:      String(seller.pi_uid),
-      })
-      // Store the identifier before submitting. If the process dies between
-      // submit and complete, the sweep above finds it by identifier rather
-      // than paying the seller a second time.
-      await admin.from("seller_payouts").update({ pi_payment_id: paymentId }).eq("id", row.id)
-
-      const txid: string = await pi.submitPayment(paymentId)
-      await pi.completePayment(paymentId, txid)
-
-      await admin.from("seller_payouts").update({
-        status: "settled", pi_tx_id: txid,
-        settled_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-      }).eq("id", row.id)
-
-      results.push({ id: row.id, ok: true, detail: txid })
-    } catch (e) {
-      const detail = e instanceof Error ? e.message : "Unknown payout failure"
-      // Back to pending so the next tick retries, unless it has failed too
-      // often — then it stops and waits for a person to look at it.
-      const attempts = Number(row.attempts ?? 0) + 1
-      await admin.from("seller_payouts").update({
-        status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
-        failure_reason: detail.slice(0, 500),
-        updated_at: new Date().toISOString(),
-      }).eq("id", row.id)
-      results.push({ id: row.id, ok: false, detail })
+    if (outcome.state === "paid") {
+      await settle(row.id, outcome.paymentId, outcome.txid)
+      results.push({ id: row.id, ok: true, detail: outcome.txid })
+      continue
     }
+    results.push({ id: row.id, ok: false, detail: outcome.detail })
+    if (outcome.state === "busy") {
+      await admin.from("seller_payouts").update({ status: "pending", attempts: attempts - 1, updated_at: new Date().toISOString() }).eq("id", row.id)
+      break
+    }
+    // In doubt: stays "sent" with its hash, and no other payment is signed in
+    // this run. The stale sweep above brings it back to be checked.
+    if (outcome.state === "unknown") {
+      await admin.from("seller_payouts").update({ failure_reason: outcome.detail.slice(0, 500) }).eq("id", row.id)
+      break
+    }
+    // Back to pending so the next tick retries, unless it has failed too
+    // often — then it stops and waits for a person to look at it.
+    await admin.from("seller_payouts").update({
+      status: attempts >= MAX_ATTEMPTS ? "failed" : "pending",
+      failure_reason: outcome.detail.slice(0, 500),
+      updated_at: new Date().toISOString(),
+    }).eq("id", row.id)
   }
 
   return NextResponse.json({

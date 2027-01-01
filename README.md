@@ -133,7 +133,7 @@ still can. 20 checks.
 ### Tests
 
 ```bash
-npm run test:trust     # 104 tests: money, rate limits, escrow, listings, payouts
+npm run test:trust     # money, rate limits, escrow, listings, payouts
 ```
 
 No network, no database — pure rules, so they run anywhere.
