@@ -206,14 +206,26 @@ function useCloseOnBack(onClose: () => void) {
     overlayStack.push(entry)
     syncOverlayFlag()
     window.history.pushState({ dabiaOverlay: entry.id }, "")
+    // The path this overlay was opened on. An overlay can unmount for two very
+    // different reasons and the cleanup has to tell them apart.
+    const openedAt = window.location.pathname
     return () => {
       const idx = overlayStack.indexOf(entry)
       if (idx !== -1) {
-        // أُغلقت الطبقة برمجياً (زر X مثلاً) — نستهلك إدخال history الخاص بها
-        // بصمت حتى لا يحتاج المستخدم ضغطة رجوع إضافية لاحقاً
         overlayStack.splice(idx, 1)
-        suppressNextPop = true
-        window.history.back()
+        // أُغلقت الطبقة برمجياً (زر X مثلاً) — نستهلك إدخال history الخاص بها
+        // بصمت حتى لا يحتاج المستخدم ضغطة رجوع إضافية لاحقاً.
+        //
+        // But only when we are still on the path the overlay opened on. If the
+        // path changed, this unmount was caused by the user following a link
+        // out of the sheet, and history.back() would undo that navigation and
+        // drop them right back where they started. That is what happened to
+        // every link inside a product sheet: the route changed, the sheet
+        // unmounted, and the cleanup immediately cancelled the route change.
+        if (window.location.pathname === openedAt) {
+          suppressNextPop = true
+          window.history.back()
+        }
       }
       syncOverlayFlag()
     }
@@ -725,7 +737,7 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
       <div className="flex items-start gap-2 rounded-xl border border-border bg-secondary/20 px-3 py-2.5">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400 mt-0.5" />
         <p className="text-[10px] leading-relaxed text-muted-foreground">
-          All merchants go through Dabia's account verification process. Listings flagged as duplicates or counterfeits are removed by our team.
+          Whichever offer you pick, the payment is held until you confirm the item arrived. If it never does, the money comes back to you.
         </p>
       </div>
     </div>
@@ -1378,7 +1390,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                       <p className="text-[12px] font-bold leading-tight line-clamp-2">{sp.name}</p>
                       <div className="flex items-center justify-between">
                         <p className="text-[13px] font-black text-amber-400">{fmtPi(sp.price)}</p>
-                        {sp.rating > 0 && <div className="flex items-center gap-0.5"><Star className="h-3 w-3 fill-amber-400 text-amber-400" /><span className="text-[10px] font-bold">{sp.rating}</span></div>}
+                        {(() => { const ev = sp.reviewProof; return ev && (<div className="flex items-center gap-0.5"><Star className="h-3 w-3 fill-amber-400 text-amber-400" /><span className="text-[11px] font-bold text-muted-foreground">{ev.rating}</span></div>) })()}
                       </div>
                     </div>
                   </button>
@@ -1417,18 +1429,39 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                 }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-border active:scale-95 transition-transform">
                   <MessageCircle className="h-5 w-5 text-muted-foreground" />
                 </button>
+                {/* The checkout panel renders only when buyerUser exists, so
+                    for a signed-out visitor this button set a state nothing
+                    read and absolutely nothing happened — the most prominent
+                    control on the page, silently inert. It sends them to
+                    sign in instead, which is the step they are missing. */}
+                {buyerUser ? (
+                  <button disabled={paying} onClick={() => { setPaymentError(""); setShowCheckout(true) }}
+                    className="btn-primary flex-1 rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
+                    {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}
+                    Buy Now with Pi
+                  </button>
+                ) : (
+                  <Link href="/login"
+                    className="btn-primary flex-1 rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
+                    <ShoppingCart className="h-4 w-4" />
+                    Sign in to buy
+                  </Link>
+                )}
+              </div>
+            ) : (
+              buyerUser ? (
                 <button disabled={paying} onClick={() => { setPaymentError(""); setShowCheckout(true) }}
-                  className="btn-primary flex-1 rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
+                  className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
                   {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}
                   Buy Now with Pi
                 </button>
-              </div>
-            ) : (
-              <button disabled={paying} onClick={() => { setPaymentError(""); setShowCheckout(true) }}
-                className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
-                {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}
-                Buy Now with Pi
-              </button>
+              ) : (
+                <Link href="/login"
+                  className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
+                  <ShoppingCart className="h-4 w-4" />
+                  Sign in to buy
+                </Link>
+              )
             )}
           </>
         )}
