@@ -37,6 +37,10 @@ export const metadata: Metadata = {
   verification: {
     google: "DJjXUtMLHnsInNQ_E37lpFua6hXuAGDGMXKZTsdXpC4",
   },
+  icons: {
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }, { url: '/icon-light-32x32.png', sizes: '32x32', type: 'image/png' }],
+    apple: '/apple-icon.png',
+  },
   other: {
     "verify-admitad": "36227c19ef",
   },

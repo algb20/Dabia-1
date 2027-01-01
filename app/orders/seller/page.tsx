@@ -148,7 +148,7 @@ export default function SellerOrdersPage() {
           return (
             <div key={o.id} className="rounded-2xl border border-border bg-card p-4 space-y-2.5">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] text-muted-foreground font-mono">#{o.id?.slice(0,8)}</p>
+                <p className="text-[11px] text-muted-foreground font-mono">{o.order_number || `#${String(o.id).slice(0, 8)}`}</p>
                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${STATUS_COLOR[o.status || "pending"]}`}>{STATUS_LABEL[o.status || "pending"]}</span>
               </div>
               <div className="flex items-center gap-3">

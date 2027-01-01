@@ -60,7 +60,7 @@ export default function SavedProductsPage() {
                 <p className="text-[13px] font-bold truncate">{p.name}</p>
                 {p.category && <p className="text-[10px] text-muted-foreground capitalize">{p.category}</p>}
                 <p className="text-amber-400 font-black text-sm">{p.price}π</p>
-                {p.rating && p.rating > 0 ? (
+                {(p.review_count ?? 0) > 0 ? (
                   <p className="text-[10px] text-muted-foreground">★ {p.rating} · {p.review_count ?? 0} reviews</p>
                 ) : null}
               </div>

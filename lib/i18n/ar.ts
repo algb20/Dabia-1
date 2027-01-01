@@ -82,7 +82,7 @@ export const AR: Record<string, string> = {
   "Connected as @": "متّصل باسم @", "Withdraw to Pi": "سحب إلى Pi", "Transaction History": "سجلّ المعاملات", "No transactions yet": "لا معاملات بعد",
   "No conversations yet": "لا محادثات بعد", "Open a seller or member's profile and tap Message to start chatting.": "افتح حساب بائع أو عضو واضغط «رسالة» لبدء المحادثة.",
   // المتجر
-  "My Store": "متجري", "listed": "معروض", "Add": "إضافة", "Pending orders": "طلبات قيد الانتظار", "Total revenue": "إجمالي الإيرادات", "No products yet": "لا منتجات بعد", "Add Product": "إضافة منتج",
+  "My Store": "متجري", "listed": "معروض", "Add": "إضافة", "Pending orders": "طلبات قيد الانتظار", "Total sales": "إجمالي المبيعات", "No products yet": "لا منتجات بعد", "Add Product": "إضافة منتج",
   "Merchant account required": "يلزم حساب تاجر", "Upgrade": "ترقية", "Edit Identity Card": "تعديل بطاقة الهويّة", "Tap to upload or change your photo": "اضغط لرفع صورتك أو تغييرها",
   "Bio / Short Description": "نبذة قصيرة", "Country": "البلد", "Used to show nearby products and services in your area": "لعرض المنتجات والخدمات القريبة منك", "Website / Store Link (optional)": "رابط الموقع أو المتجر (اختياري)", "Live Preview": "معاينة",
   // الدخول

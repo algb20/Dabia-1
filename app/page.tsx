@@ -1868,7 +1868,7 @@ const AIAssistant = memo(function AIAssistant() {
       const newTips: string[] = []
       if (products.length > 0) {
         const cheapest = [...products].sort((a, b) => a.price - b.price)[0]
-        const topRated  = [...products].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))[0]
+        const topRated  = products.filter(p => (p.review_count ?? 0) > 0).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))[0]
         if (cheapest) newTips.push(`Best price right now: "${cheapest.name}" at ${cheapest.price}π`)
         if (topRated && (topRated.rating ?? 0) > 0) newTips.push(`Top rated: "${topRated.name}" — ${topRated.rating}★ (${topRated.review_count ?? 0} reviews)`)
         newTips.push(`${products.length} real product${products.length === 1 ? "" : "s"} currently listed on Dabia`)
@@ -3203,7 +3203,7 @@ function HomeTab() {
                   <p className="text-[11px] font-bold leading-tight line-clamp-2">{r.name}</p>
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-black text-amber-400">{fmtPi(r.price)}</span>
-                    {r.rating > 0 && <span className="text-[9px] text-muted-foreground">★{r.rating}</span>}
+                    {r.reviewCount > 0 && <span className="text-[9px] text-muted-foreground">★{r.rating}</span>}
                   </div>
                 </button>
               ))}

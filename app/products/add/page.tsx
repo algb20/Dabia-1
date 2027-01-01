@@ -4,7 +4,7 @@ import { useState, useRef, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { addProduct, updateProduct, getProductById, uploadProductImage, uploadProductVideo, type DBProduct } from "@/lib/dabia/db"
-import { X, Package, Tag, DollarSign, Hash, AlignLeft, CheckCircle2, Loader2, AlertCircle, ImageIcon, Video, Box, Building, Factory, Store, Handshake, Briefcase, Users, Percent, Clock, PackagePlus } from "lucide-react"
+import { X, Package, Tag, Hash, AlignLeft, CheckCircle2, Loader2, AlertCircle, ImageIcon, Video, Box, Building, Factory, Store, Handshake, Briefcase, Users, Percent, Clock, PackagePlus } from "lucide-react"
 
 import { Suspense } from "react"
 import SignedOut from "@/components/signed-out"
@@ -268,7 +268,7 @@ function AddProductInner() {
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-[12px] font-semibold text-muted-foreground">Price (π) *</label>
-            <div className="relative"><DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <div className="relative"><span aria-hidden className="absolute left-3 top-1/2 w-4 -translate-y-1/2 text-center text-[15px] font-bold leading-none text-muted-foreground">π</span>
               <input type="number" value={form.price} onChange={s("price")} placeholder="99" min="0.1" step="0.1"
                 className="w-full rounded-xl input-field pl-9 pr-3 py-2.5 text-sm" />
             </div>
