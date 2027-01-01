@@ -1,0 +1,3 @@
+# Marks this folder as a Supabase project. No settings are sent to the live
+# project from here: that would need a [remotes] entry, and there is none.
+project_id = "dabia"
