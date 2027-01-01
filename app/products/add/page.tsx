@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { addProduct, updateProduct, getProductById, uploadProductImage, uploadProductVideo, type DBProduct } from "@/lib/dabia/db"
+import { MAX_PHOTOS, VIDEO_LIMIT_SECONDS, videoTooLong } from "@/lib/dabia/media"
 import { X, Package, Tag, Hash, AlignLeft, CheckCircle2, Loader2, AlertCircle, ImageIcon, Video, Box, Building, Factory, Store, Handshake, Briefcase, Users, Percent, Clock, PackagePlus } from "lucide-react"
 
 import { Suspense } from "react"
@@ -112,18 +113,22 @@ function AddProductInner() {
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || [])
+    e.target.value = ""   // وإلا لا يُختار الملف نفسه مرّة ثانية بعد حذفه
+    const room = MAX_PHOTOS - uploadedImages.length
     if (!files.length || !user.id) return
+    if (room <= 0) { setError(`A listing can have up to ${MAX_PHOTOS} photos.`); return }
     setUploadingImg(true); setError("")
     try {
       const urls: string[] = []
       const errors: string[] = []
-      for (const file of files.slice(0,5)) {
+      for (const file of files.slice(0, room)) {
         const { url, error: uploadErr } = await uploadProductImage(file, user.id)
         if (url) urls.push(url)
         else if (uploadErr) errors.push(uploadErr)
       }
       setUploadedImages(prev => [...prev, ...urls])
       if (errors.length) setError(`Upload failed: ${errors[0]}`)
+      else if (files.length > room) setError(`A listing can have up to ${MAX_PHOTOS} photos.`)
     } catch (e) { setError(e instanceof Error ? `Upload failed: ${e.message}` : "Image upload failed") }
     finally { setUploadingImg(false) }
   }
@@ -133,18 +138,25 @@ function AddProductInner() {
   const getVideoDuration = (file: File): Promise<number> => new Promise((resolve, reject) => {
     const video = document.createElement("video")
     video.preload = "metadata"
-    video.onloadedmetadata = () => { URL.revokeObjectURL(video.src); resolve(video.duration) }
+    const finish = () => { URL.revokeObjectURL(video.src); resolve(video.duration) }
+    video.onloadedmetadata = () => {
+      if (Number.isFinite(video.duration)) return finish()
+      // تسجيلات WebM بلا مدّة مكتوبة تُقرأ «لا نهائية» حتى يُقفز إلى آخرها.
+      video.ondurationchange = () => { if (Number.isFinite(video.duration)) finish() }
+      video.currentTime = 1e7
+    }
     video.onerror = () => { URL.revokeObjectURL(video.src); reject(new Error("Could not read video file")) }
     video.src = URL.createObjectURL(file)
   })
 
   const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (!file || !user.id) return
     setUploadingVid(true); setError("")
     try {
       const duration = await getVideoDuration(file)
-      if (duration > 10) { setError("Video must be under 10 seconds"); return }
+      if (videoTooLong(duration)) { setError(`The video must be shorter than ${VIDEO_LIMIT_SECONDS} seconds.`); return }
       const { url, error: uploadErr } = await uploadProductVideo(file, user.id)
       if (url) setUploadedVideo(url)
       else setError(uploadErr ? `Upload failed: ${uploadErr}` : "Video upload failed")
@@ -175,7 +187,7 @@ function AddProductInner() {
         deal_label:      form.dealLabel.trim() || (form.dealEndsAt ? "Limited offer" : null as any),
         category:        form.category,
         image:           uploadedImages[0] || form.emoji,
-        images:          uploadedImages.length ? uploadedImages : undefined,
+        images:          uploadedImages.length ? uploadedImages : null,
         // الفيديو يُحفَظ الآن في حقله الحقيقي ليظهر المنتج في Reels (لا داخل الوصف)
         video_url:       uploadedVideo || null,
         stock:           parseInt(form.stock) || 1,
@@ -337,15 +349,21 @@ function AddProductInner() {
           {cfg.fields.includes("images") && (
             <div className="space-y-2">
               <label className="text-[12px] font-semibold flex items-center gap-1.5"><ImageIcon className="h-3.5 w-3.5 text-amber-400" />Photos (up to 5)</label>
+              <p className="text-[11px] text-muted-foreground">The first photo is the cover.</p>
               <input ref={imageInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleImageUpload} />
               <button onClick={() => imageInputRef.current?.click()} disabled={uploadingImg}
                 className="w-full rounded-xl border-2 border-dashed border-amber-400/30 py-4 text-[12px] text-amber-400 font-semibold flex items-center justify-center gap-2 active:scale-95 disabled:opacity-40">
                 {uploadingImg ? <><Loader2 className="h-4 w-4 animate-spin" />Uploading…</> : <><ImageIcon className="h-4 w-4" />Tap to upload photos</>}
               </button>
               {uploadedImages.length > 0 && (
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                <div className="flex flex-wrap gap-2 pb-1">
                   {uploadedImages.map((url,i) => (
-                    <img key={i} src={url} alt="" className="h-16 w-16 shrink-0 rounded-lg object-cover border border-border" />
+                    <div key={url} className="relative h-20 w-20 shrink-0">
+                      <img src={url} alt={`Photo ${i + 1}`} className="h-full w-full rounded-lg border border-border object-cover" />
+                      {i === 0 && <span className="absolute bottom-1 start-1 rounded bg-black/70 px-1 text-[9px] font-bold text-white">Cover</span>}
+                      <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => setUploadedImages(a => a.filter(u => u !== url))}
+                        className="absolute end-0 top-0 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"><X className="h-3.5 w-3.5" /></button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -355,12 +373,19 @@ function AddProductInner() {
           {/* فيديو — رفع حقيقي */}
           {cfg.fields.includes("video") && (
             <div className="space-y-2">
-              <label className="text-[12px] font-semibold flex items-center gap-1.5"><Video className="h-3.5 w-3.5 text-amber-400" />Short Video (&lt;10s)</label>
+              <label className="text-[12px] font-semibold flex items-center gap-1.5"><Video className="h-3.5 w-3.5 text-amber-400" />Short video (under 11 seconds)</label>
               <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={handleVideoUpload} />
               <button onClick={() => videoInputRef.current?.click()} disabled={uploadingVid}
                 className="w-full rounded-xl border-2 border-dashed border-amber-400/30 py-4 text-[12px] text-amber-400 font-semibold flex items-center justify-center gap-2 active:scale-95 disabled:opacity-40">
                 {uploadingVid ? <><Loader2 className="h-4 w-4 animate-spin" />Uploading…</> : uploadedVideo ? <><CheckCircle2 className="h-4 w-4 text-emerald-400" />Video uploaded ✓</> : <><Video className="h-4 w-4" />Tap to upload video</>}
               </button>
+              {uploadedVideo && (
+                <div className="relative w-40">
+                  <video src={uploadedVideo} muted loop playsInline autoPlay className="aspect-square w-full rounded-lg border border-border bg-black object-contain" />
+                  <button type="button" aria-label="Remove video" onClick={() => setUploadedVideo("")}
+                    className="absolute end-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white"><X className="h-3.5 w-3.5" /></button>
+                </div>
+              )}
             </div>
           )}
 

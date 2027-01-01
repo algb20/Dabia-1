@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js"
 import { buildAuthHeaders } from "../auth-headers"
+import { checkUpload, mediaType, type MediaKind } from "../media"
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // تشفير كلمات السر — مدمج مباشرة هنا (بدل استيراد ملف منفصل) لتجنب مشاكل bundling
@@ -59,7 +60,7 @@ export interface DBProduct {
   original_price?: number  // إذا كان أعلى من price، يُحسب الخصم تلقائياً ويُعرض شريط %off
   category?:       string
   image?:          string
-  images?:         string[] // صور متعددة للمنتج
+  images?:         string[] | null // صور متعددة للمنتج
   video_url?:      string | null // فيديو قصير للمنتج (Reels)
   seller_user_id?: string
   seller_name?:    string
@@ -601,8 +602,8 @@ async function productsApi<T>(action: string, payload: Record<string, any> = {})
     const res = await fetch('/api/dabia/products', {
       method: 'POST', headers, body: JSON.stringify({ action, ...payload }),
     })
-    if (!res.ok) return null
-    return (await res.json()) as T
+    // عند الرفض يحمل الجسم سبباً مفهوماً ({ error }) — إخفاؤه كان يترك البائع بلا تفسير.
+    return (await res.json().catch(() => null)) as T | null
   } catch { return null }
 }
 export async function addProduct(d: DBProduct): Promise<DBProduct> {
@@ -613,8 +614,10 @@ export async function addProduct(d: DBProduct): Promise<DBProduct> {
 }
 // تعديل منتج/خدمة موجودة فعلياً (اسم، سعر، خصم، وصف، صور، مخزون) — صاحبه فقط
 export async function updateProduct(id: string, updates: Partial<DBProduct>): Promise<DBProduct | null> {
-  const res = await productsApi<{ product?: DBProduct | null }>('update', { id, updates })
-  return res?.product ?? null
+  const res = await productsApi<{ product?: DBProduct | null; error?: string }>('update', { id, updates })
+  // كان الفشل يُعاد null فتعرض الصفحة «نُشر المنتج» لتعديل لم يُحفظ.
+  if (!res?.product) throw new Error(res?.error || 'Could not save the changes')
+  return res.product
 }
 // إيقاف/تفعيل منتج دون حذفه نهائياً (يبقى بسجلات الطلبات القديمة) — صاحبه فقط
 export async function toggleProductActive(id: string, active: boolean): Promise<boolean> {
@@ -1322,33 +1325,29 @@ export async function markWithdrawalPaid(adminId: string, reqId: string, txId: s
 // ═══════════════════════════════════════════════════════════════════════════════
 // STORAGE — رفع الملفات
 // ═══════════════════════════════════════════════════════════════════════════════
-export async function uploadProductImage(file: File, userId: string): Promise<{ url: string | null; error?: string }> {
+async function uploadMedia(file: File, kind: MediaKind, userId: string): Promise<{ url: string | null; error?: string }> {
   try {
-    if (file.size > 8 * 1024 * 1024) return { url: null, error: "Image too large (max 8MB)" }
-    const ext  = file.name.split('.').pop()
-    const path = `products/${userId}/${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('dabia-media').upload(path, file, {
-      cacheControl: '3600', upsert: false
+    const type = mediaType(file.type, file.name)
+    const check = checkUpload(kind, type, file.size)
+    if ('error' in check) return { url: null, error: check.error }
+    const store = supabase.storage.from('dabia-media')
+    const res = await fetch('/api/dabia/upload', {
+      method: 'POST', headers: await buildAuthHeaders(), body: JSON.stringify({ kind, type, size: file.size }),
     })
-    if (error) return { url: null, error: error.message }
-    const { data } = supabase.storage.from('dabia-media').getPublicUrl(path)
-    return { url: data.publicUrl }
+    const out = await res.json().catch(() => null)
+    if (res.ok && out?.token) {
+      const { error } = await store.uploadToSignedUrl(out.path, out.token, file, { contentType: type, cacheControl: '31536000' })
+      return error ? { url: null, error: error.message } : { url: out.url }
+    }
+    // الخادم بلا مفتاح تخزين: نجرّب الرفع المباشر كما كان قبل مسار الإذن.
+    if (res.status !== 503) return { url: null, error: out?.error || 'Upload failed' }
+    const path = `${kind === 'video' ? 'videos' : 'products'}/${userId}/${crypto.randomUUID()}.${check.ext}`
+    const { error } = await store.upload(path, file, { contentType: type, cacheControl: '3600', upsert: false })
+    return error ? { url: null, error: error.message } : { url: store.getPublicUrl(path).data.publicUrl }
   } catch (e) { return { url: null, error: e instanceof Error ? e.message : 'Upload failed' } }
 }
-
-export async function uploadProductVideo(file: File, userId: string): Promise<{ url: string | null; error?: string }> {
-  try {
-    if (file.size > 50 * 1024 * 1024) return { url: null, error: 'Video too large (max 50MB)' }
-    const ext  = file.name.split('.').pop()
-    const path = `videos/${userId}/${Date.now()}.${ext}`
-    const { error } = await supabase.storage.from('dabia-media').upload(path, file, {
-      cacheControl: '3600', upsert: false
-    })
-    if (error) return { url: null, error: error.message }
-    const { data } = supabase.storage.from('dabia-media').getPublicUrl(path)
-    return { url: data.publicUrl }
-  } catch (e) { return { url: null, error: e instanceof Error ? e.message : 'Upload failed' } }
-}
+export const uploadProductImage = (file: File, userId: string) => uploadMedia(file, 'image', userId)
+export const uploadProductVideo = (file: File, userId: string) => uploadMedia(file, 'video', userId)
 
 // رفع/تحديث صورة البروفايل — مسار ثابت لكل مستخدم (upsert) لاستبدالها بسهولة عند التغيير
 export async function uploadProfilePicture(file: File, userId: string): Promise<{ url: string | null; error?: string }> {

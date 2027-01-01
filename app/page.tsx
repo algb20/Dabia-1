@@ -6,6 +6,8 @@ import Link from "next/link"
 import useSWR, { mutate } from "swr"
 import useSWRInfinite from "swr/infinite"
 import { isDemoListing, mergePages } from "@/lib/dabia/catalogue"
+import { gallery } from "@/lib/dabia/media"
+import ProductGallery from "@/components/product-gallery"
 import { useUserAuth, requestBrowserGeo, geoAlreadyAsked } from "@/hooks/use-user-auth"
 import { setPiAccessToken } from "@/lib/dabia/auth-headers"
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
@@ -71,7 +73,7 @@ interface Review       { id: number; author: string; rating: number; body: strin
 interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; inStock: boolean; deliveryDays: number; isOfficial: boolean; verified: boolean; rating: number | null; soldCount: number }
 interface TrustIndex   { total: number; breakdown: { sales: number; reviews: number; reliability: number; activity: number }; verifiedSalesCount: number }
 // null حتى يصل السجلّ الحقيقي من القاعدة — لا رقم مُقدَّر
-interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
+interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; images?: string[]; videoUrl?: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
 interface Auction      { id: string; productName: string; image: string; currentBid: number; minIncrement: number; currency: "π"; endsAt: string; status: AuctionStatus; bidCount: number; seller: string; blockchainId: string; verified: boolean }
 interface GroupShop    { id: string; productId: number; productName: string; image: string; originalPrice: number; groupPrice: number; currency: "π"; membersJoined: number; membersNeeded: number; endsAt: string; shareCode: string; status: "open" | "full" | "completed"; createdBy: string }
 interface Notif        { id: number; type: NotifType; title: string; body: string; time: string; read: boolean }
@@ -120,6 +122,8 @@ function dbProductToProduct(p: DBProduct): Product {
     dealLabel: p.deal_label || undefined,
     currency: "π",
     image: isEmoji ? p.image! : (p.image || "📦"),
+    images: p.images ?? undefined,
+    videoUrl: p.video_url || undefined,
     rating: p.rating ?? 0,
     reviewCount: p.review_count ?? 0,
     reviews: [],
@@ -882,6 +886,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
   // منتجات مشابهة من نفس الفئة — فتحها يعرض تفاصيلها فوق الحالية (والرجوع يعيدك)
   const [similarSelected, setSimilarSelected] = useState<Product | null>(null)
   const [selectedOffer, setSelectedOffer] = useState<MerchantOffer | null>(null)
+  const media = useMemo(() => gallery(p.image, p.images, p.videoUrl), [p.image, p.images, p.videoUrl])
   const [done, setDone]               = useState(false)
   const [paying, setPaying]           = useState(false)
   const [paymentError, setPaymentError] = useState("")
@@ -1162,9 +1167,8 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
 
       <div className="flex-1 overflow-y-auto">
         {/* Hero image */}
-        <div className="relative aspect-[4/3] w-full bg-secondary/30 overflow-hidden">
-          <ProductMedia src={p.image} alt={p.name} eager
-            className="h-full w-full object-cover" emojiClassName="text-7xl" />
+        <ProductGallery key={p.id} items={media} name={p.name}
+          fallback={<ProductMedia src={p.image} alt={p.name} eager className="h-full w-full object-cover" emojiClassName="text-7xl" />}>
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
           {/* Top badges */}
           <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
@@ -1210,7 +1214,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
               </div>
             </div>
           </div>
-        </div>
+        </ProductGallery>
 
         {/* Product name + stats */}
         <div className="border-b border-border px-4 pt-3 pb-3 space-y-2.5">
@@ -4713,13 +4717,15 @@ export default function DabiaApp() {
           <span className="whitespace-nowrap rounded-md bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-black text-amber-600 dark:text-amber-400 border border-amber-400/20 tracking-wide">π NET</span>
         </div>
 
+        {/* على الهاتف الضيّق كانت هذه الشارة تدفع زرّ «المزيد» خارج الشاشة وتوسّع الصفحة
+            كلها؛ الشارة نفسها ظاهرة بجانب التحيّة تحتها. */}
         {tab === "home" && (
-          <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-400/20">
+          <span className="ml-1 hidden min-[430px]:inline-flex items-center gap-1 rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400 border border-emerald-400/20">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden />Live
           </span>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5 min-[390px]:gap-2">
           {/* Merchant Add Product — a primary action for sellers, so it stays. */}
           {dbUser && dbUser.role !== "buyer" && dbUser.status === "active" && (
             <Link href="/products/add">

@@ -18,6 +18,8 @@
 // without a database, the same way the escrow deadlines are.
 // ═══════════════════════════════════════════════════════════════════════════
 
+import { MAX_PHOTOS } from "./media"
+
 /** أقصى سعر معقول بـ Pi — يمنع الخطأ المطبعي لا التسعير الجادّ. */
 export const MAX_PI_PRICE = 1_000_000
 export const MAX_STOCK = 1_000_000
@@ -110,6 +112,19 @@ export function validateListing(
     if (!Number.isFinite(t)) {
       problems.push({ field: "deal_ends_at", message: "The deal end time is not a valid date." })
     }
+  }
+
+  // ── الصور والفيديو: روابط https فقط، وبعدد محدود ──
+  const link = (v: unknown) => typeof v === "string" && v.length <= 2_000 && /^https:\/\//.test(v)
+  if (has("images") && src.images !== null) {
+    if (!Array.isArray(src.images) || !src.images.every(link)) {
+      problems.push({ field: "images", message: "One of the photos is not valid. Upload it again." })
+    } else if (src.images.length > MAX_PHOTOS) {
+      problems.push({ field: "images", message: `A listing can have up to ${MAX_PHOTOS} photos.` })
+    }
+  }
+  if (has("video_url") && src.video_url !== null && src.video_url !== "" && !link(src.video_url)) {
+    problems.push({ field: "video_url", message: "The video is not valid. Upload it again." })
   }
 
   return problems
