@@ -1,15 +1,17 @@
 "use client"
 
-import { useState, useCallback, useMemo, memo, useEffect, useRef } from "react"
+import { useState, useLayoutEffect, useCallback, useMemo, memo, useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
 import useSWR, { mutate } from "swr"
+import useSWRInfinite from "swr/infinite"
+import { mergePages } from "@/lib/dabia/catalogue"
 import { useUserAuth, requestBrowserGeo, geoAlreadyAsked } from "@/hooks/use-user-auth"
 import { setPiAccessToken } from "@/lib/dabia/auth-headers"
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
 import { usePiNetworkAuthentication } from "@/hooks/use-pi-network-authentication"
 import { useTranslation, LANGUAGES } from "@/hooks/use-translation"
-import { supabase, getProducts, createOrder, getOrdersByBuyer, addWalletTransaction, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
+import { supabase, getProducts, getProductsPage, createOrder, getOrdersByBuyer, addWalletTransaction, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
 import { Progress } from "@/components/ui/progress"
 import { rankByImageSimilarity } from "@/lib/image-search"
 import { LiveStreamRoom } from "@/components/live-stream"
@@ -24,7 +26,7 @@ import {
   Flame, Crown, BadgeCheck, X, ShoppingCart, Share2,
   BookmarkPlus, Tag, ChevronRight, Lock, Plus, Truck,
   Lightbulb, Send, UserPlus, CheckCheck, Layers, Heart, TrendingUp,
-  ArrowRight, ShieldCheck, Store, LayoutGrid, Hexagon,
+  ArrowRight, ShieldCheck, Store, LayoutGrid, Hexagon, Package,
   Building, Receipt, Activity, Zap, Radio, Users, Compass, Clock, Loader2, AlertCircle, Edit3, Globe2, LogIn, MessageCircle, Users2, Instagram, Twitter, Eye, EyeOff, Megaphone, Moon, Sun, Repeat2, Pin, Bookmark, Mic, ImageIcon, Video, CalendarClock, MoreHorizontal, Trash2, BellOff,
   MapPin, Navigation, ChevronDown, Download, Gavel,
 } from "lucide-react"
@@ -257,6 +259,63 @@ function useTrends(category: string, sort: SortKey) {
     { refreshInterval: 15000 }
   )
 }
+// الكتالوج صفحةً بعد صفحة للتمرير المتتابع. كل صفحة تُرتَّب وحدها وتُضاف في الأسفل،
+// فلا يتحرّك ما يراه المستخدم حين تصل الصفحة التالية.
+function useCatalogue(category: string, sort: SortKey, pageSize: number, enabled = true) {
+  const { data, error, size, setSize, isLoading, isValidating, mutate: retry } = useSWRInfinite<{ items: Product[]; more: boolean }>(
+    (i: number, prev: { more: boolean } | null) =>
+      !enabled || (prev && !prev.more) ? null : ["dabia-catalogue", category, sort, pageSize, i],
+    async ([, cat, by, n, i]: [string, string, SortKey, number, number]) => {
+      const { rows, more } = await getProductsPage({
+        category: cat === "All" ? undefined : cat, sort: by === "price" || by === "rating" ? by : "new", offset: i * n, limit: n,
+      })
+      let items = rows.map(dbProductToProduct)
+      if (by === "rating") items = [...items].sort((a, b) => (b.reviewProof?.rating ?? 0) - (a.reviewProof?.rating ?? 0))
+      if (by === "smart") {
+        const scores = await getTrendScores()
+        const tier = (t?: AccountType) => t === "official" ? 6 : t === "premium" ? 3 : 0
+        const score = (x: Product) => (scores.get(String(x.id))?.trend_score ?? 0) + tier(x.sellerAccountType)
+        items = [...items].sort((a, b) => score(b) - score(a))
+      }
+      return { items, more }
+    },
+    { refreshInterval: 60000, revalidateOnFocus: false },
+  )
+  const items = useMemo(() => mergePages((data ?? []).map(d => d.items)), [data])
+  const pages = data?.length ?? 0
+  const busy = isLoading || (isValidating && pages < size)
+  const hasMore = pages > 0 && !!data![pages - 1]?.more
+  const loadMore = useCallback(() => { if (!busy && hasMore) setSize(pages + 1) }, [busy, hasMore, pages, setSize])
+  return { items, pages, hasMore, loadMore, busy, isLoading, failed: !!error && !busy, retry }
+}
+
+// يطلب الصفحة التالية قبل الوصول إلى النهاية بشاشة تقريباً. `pages` في الاعتماديات
+// مقصود: إن لم تملأ الصفحة الجديدة الشاشة، يُعاد الفحص بدل التوقّف.
+function LoadMore({ cat, label }: { cat: ReturnType<typeof useCatalogue>; label: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const { loadMore, hasMore, busy, pages, failed, retry } = cat
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !hasMore || busy || failed) return
+    // الحاوية التي تُمرَّر فعلاً: في الرئيسية هي الصفحة نفسها رغم أنّ main يحمل
+    // overflow-y-auto، فاعتباره الجذر كان يُحمّل الكتالوج كلّه دفعة واحدة.
+    let scroller = el.parentElement
+    while (scroller && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight + 1)) scroller = scroller.parentElement
+    if (scroller === document.documentElement || scroller === document.body) scroller = null
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore() },
+      { root: scroller, rootMargin: "600px 0px" })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [loadMore, hasMore, busy, pages, failed])
+  if (failed) return (
+    <div className="flex items-center justify-center gap-3 py-4 text-[12px] text-muted-foreground" role="alert">
+      <span>Could not load products.</span>
+      <button onClick={() => retry()} className="rounded-lg border border-border px-3 py-1.5 font-bold text-foreground">Try Again</button>
+    </div>
+  )
+  if (!hasMore) return null
+  return <div ref={ref} className="flex h-12 items-center justify-center" aria-label={label}>{busy && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}</div>
+}
 // تم استبدال useAuctions/useGroupShop الوهمية (API ثابت في الذاكرة) بنظام
 // مزادات/صفقات جماعية حقيقي عبر Supabase — راجع RealAuctionCard/RealGroupDealCard أدناه
 function useAlerts(userId?: string) {
@@ -385,21 +444,12 @@ const HIGH_VALUE = 500
 // is fetched. Flip it to true once the route exists and the SQL has run.
 const LIVE_TRADING_ENABLED = false
 
-// ─── كثافة شبكة المنتجات ────────────────────────────────────────────────────
-// الرقم الذي يختاره المستخدم هو عدد الأعمدة الذي يراه، على كل الشاشات. النسخة
-// السابقة كانت تعرض 3 أعمدة على الهاتف حين يُختار العرض الكثيف، فبدا الزرّ
-// معطّلاً. من 6 فأكثر لا يتّسع الهاتف للاسم والسعر، فتصير البطاقة صورة فقط
-// (مثل معرض الصور) والضغط يفتح المنتج، وتعود التفاصيل على الشاشات العريضة.
-const GRID_CHOICES = [2, 3, 6, 8, 10] as const
-type GridCols = (typeof GRID_CHOICES)[number]
-const GRID_COLS: Record<GridCols, string> = {
-  2:  "grid-cols-2 gap-3",
-  3:  "grid-cols-3 gap-2",
-  6:  "grid-cols-6 gap-1 lg:gap-2",
-  8:  "grid-cols-8 gap-1 lg:gap-2",
-  10: "grid-cols-10 gap-0.5 lg:gap-2",
-}
-const GRID_KEY = "dabia_grid_cols"
+// ─── شبكة المنتجات ──────────────────────────────────────────────────────────
+// سبع صور في الصفّ على كل الشاشات، والباقي بالتمرير. 105 = 15 صفّاً كاملاً.
+const HOME_COLS = 7
+const HOME_PAGE = HOME_COLS * 15
+// داخل صفحة المنتج: أربع في الصفّ.
+const RELATED_PAGE = 4 * 8
 
 // Panel shown in place of a feature that is built but switched off. Says so
 // outright: an empty list reads as "nobody is selling here", which is a worse
@@ -527,7 +577,7 @@ const SkeletonCard = memo(function SkeletonCard() {
 })
 
 // ─── Product card ─────────────────────────────────────────────────────────────
-// مصغّرة العرض الكثيف (6 و8 و10 في الصفّ): صورة على الهاتف، واسم وسعر حين تتّسع الشاشة.
+// مصغّرة شبكة الرئيسية (7 في الصفّ): صورة على الهاتف، واسم وسعر حين تتّسع الشاشة.
 const ProductThumb = memo(function ProductThumb({ product: p, onOpen }: { product: Product; onOpen: (p: Product) => void }) {
   return (
     <button type="button" onClick={() => onOpen(p)} aria-label={`${p.name}, ${fmtPi(p.price)}`}
@@ -536,7 +586,7 @@ const ProductThumb = memo(function ProductThumb({ product: p, onOpen }: { produc
         <ProductMedia src={p.image} alt="" className="h-full w-full object-cover" emojiClassName="text-xl lg:text-4xl" />
       </div>
       <div className="hidden p-1.5 lg:block">
-        <p className="truncate text-[10px] font-semibold">{p.name}</p>
+        <p dir="auto" className="truncate text-[10px] font-semibold rtl:text-right">{p.name}</p>
         <p className="text-[11px] font-black text-amber-400">{fmtPi(p.price)}</p>
       </div>
     </button>
@@ -774,17 +824,57 @@ interface CheckoutData {
   ship_postal: string
 }
 
+// منتجات الفئة نفسها أوّلاً ثم بقيّة المعروض، أربعة في كل صفّ، بتمرير متتابع.
+function RelatedGrid({ items, onOpen }: { items: Product[]; onOpen: (p: Product) => void }) {
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {items.map(sp => (
+        <button key={sp.id} type="button" onClick={() => onOpen(sp)} aria-label={`${sp.name}, ${fmtPi(sp.price)}`}
+          className="min-w-0 overflow-hidden rounded-xl border border-border bg-card text-start transition-transform active:scale-95">
+          <div className="aspect-square overflow-hidden bg-secondary">
+            <ProductMedia src={sp.image} alt={sp.name} className="h-full w-full object-cover" emojiClassName="text-2xl" />
+          </div>
+          <div className="p-1.5">
+            <p dir="auto" className="line-clamp-2 min-h-[2.5em] text-[10px] font-semibold leading-tight rtl:text-right">{sp.name}</p>
+            <p className="text-[11px] font-black text-amber-400">{fmtPi(sp.price)}</p>
+          </div>
+        </button>
+      ))}
+    </div>
+  )
+}
+function RelatedProducts({ product: p, onOpen }: { product: Product; onOpen: (p: Product) => void }) {
+  const same = useCatalogue(p.category, "smart", RELATED_PAGE)
+  // لا تُطلب البقيّة إلا بعد اكتمال المشابه، حتى لا تظهر تحته ثم يدفعها.
+  const sameDone = same.pages > 0 && !same.hasMore
+  const rest = useCatalogue("All", "smart", RELATED_PAGE, sameDone)
+  const similar = same.items.filter(x => x.id !== p.id)
+  const others  = rest.items.filter(x => x.id !== p.id && x.category !== p.category)
+  return (
+    <>
+      {similar.length > 0 && (
+        <section className="space-y-2.5 pt-1">
+          <h2 className="text-xs font-bold flex items-center gap-2"><LayoutGrid className="h-3.5 w-3.5 text-amber-400" />Similar Products</h2>
+          <RelatedGrid items={similar} onOpen={onOpen} />
+        </section>
+      )}
+      <LoadMore cat={same} label="Loading more products" />
+      {others.length > 0 && (
+        <section className="space-y-2.5 pt-1">
+          <h2 className="text-xs font-bold flex items-center gap-2"><Package className="h-3.5 w-3.5 text-amber-400" />More Products</h2>
+          <RelatedGrid items={others} onOpen={onOpen} />
+        </section>
+      )}
+      {sameDone && <LoadMore cat={rest} label="Loading more products" />}
+    </>
+  )
+}
+
 const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { product: Product; onClose: () => void }) {
   useCloseOnBack(onClose) // زر الرجوع يغلق صفحة المنتج بدل الخروج من التطبيق
   const [detailTab, setDetailTab]     = useState<"compare" | "overview" | "reviews">("compare")
   // منتجات مشابهة من نفس الفئة — فتحها يعرض تفاصيلها فوق الحالية (والرجوع يعيدك)
   const [similarSelected, setSimilarSelected] = useState<Product | null>(null)
-  const { data: similarData } = useSWR<Product[]>(`dabia-similar-${p.category}-${p.id}`,
-    async () => (await getProducts({ category: p.category, limit: 12 }))
-      .map(dbProductToProduct)
-      .filter(x => x.id !== p.id)
-      .slice(0, 8))
-  const similar = similarData ?? []
   const [selectedOffer, setSelectedOffer] = useState<MerchantOffer | null>(null)
   const [done, setDone]               = useState(false)
   const [paying, setPaying]           = useState(false)
@@ -1364,31 +1454,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
             </div>
           )}
 
-          {/* منتجات مشابهة — نفس الفئة */}
-          {similar.length > 0 && (
-            <section className="space-y-2.5 pt-1">
-              <p className="text-xs font-bold flex items-center gap-2">
-                <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />Similar Products
-              </p>
-              <div className="grid grid-cols-2 gap-2.5">
-                {similar.map(sp => (
-                  <button key={`sim-${sp.id}`} onClick={() => setSimilarSelected(sp)}
-                    className="rounded-2xl border border-border bg-card overflow-hidden text-left active:scale-[0.98] transition-transform">
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-secondary flex items-center justify-center text-4xl">
-                      {sp.image.startsWith("http") ? <img src={sp.image} alt={sp.name} className="h-full w-full object-cover" /> : sp.image}
-                    </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <p className="text-[12px] font-bold leading-tight line-clamp-2">{sp.name}</p>
-                      <div className="flex items-center justify-between">
-                        <p className="text-[13px] font-black text-amber-400">{fmtPi(sp.price)}</p>
-                        {(() => { const ev = sp.reviewProof; return ev && (<div className="flex items-center gap-0.5"><Star className="h-3 w-3 fill-amber-400 text-amber-400" /><span className="text-[11px] font-bold text-muted-foreground">{ev.rating}</span></div>) })()}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          <RelatedProducts product={p} onOpen={setSimilarSelected} />
         </div>
       </div>
 
@@ -3032,18 +3098,16 @@ function DealCountdown({ endsAt }: { endsAt: string }) {
 function HomeTab() {
   const [category, setCategory] = useState("All")
   const [sort, setSort]         = useState<SortKey>("smart")
-  // عمودان افتراضياً، والاختيار يُحفظ على الجهاز.
-  const [cols, setColsState]    = useState<GridCols>(2)
-  useEffect(() => {
-    try {
-      const n = Number(localStorage.getItem(GRID_KEY)) as GridCols
-      if (GRID_CHOICES.includes(n)) setColsState(n)
-    } catch {}
+  const [selected, setSelectedRaw] = useState<Product | null>(null)
+  const scrollBack = useRef(0)
+  const setSelected = useCallback((p: Product | null) => {
+    if (p) scrollBack.current = window.scrollY
+    setSelectedRaw(p)
   }, [])
-  const setCols = (n: GridCols) => { setColsState(n); try { localStorage.setItem(GRID_KEY, String(n)) } catch {} }
-  const [selected, setSelected] = useState<Product | null>(null)
+  const isOpen = !!selected
+  useLayoutEffect(() => { window.scrollTo(0, isOpen ? 0 : scrollBack.current) }, [isOpen])
   const [showNearPicker, setShowNearPicker] = useState(false)
-  const { data, isLoading }     = useTrends(category, sort)
+  const catalogue               = useCatalogue(category, sort, HOME_PAGE)
   const { user: homeUser }      = useUserAuth()
 
   // موقع "Near You" — يُحفظ في localStorage لتجاوز إعداد الحساب
@@ -3088,10 +3152,11 @@ function HomeTab() {
     { key: "rating", label: "Rating" }, { key: "distance", label: "Nearby" },
   ]
 
-  if (selected) return <ProductDetail product={selected} onClose={() => setSelected(null)} />
-
-  return (
-    <div className="space-y-3 pb-6">
+  // أثناء عرض المنتج تُخفى الشبكة ولا تُزال، فيبقى ما حُمِّل، ويعود المستخدم إلى
+  // موضعه. لا تُترك ظاهرة: صفحة المنتج تأخذ ارتفاع الحاوية، فكان شريط الإغلاق
+  // وزرّ الشراء يخرجان من الشاشة.
+  return (<>
+    <div className={selected ? "hidden" : "space-y-3 pb-6"}>
       {/* Greeting strip — minimal, no clutter */}
       <div className="flex items-center justify-between pt-1">
         <div>
@@ -3232,37 +3297,21 @@ function HomeTab() {
         <div className="hidden lg:block flex-1" />
       </div>
 
-      {/* عدد الأعمدة: الرقم على الزرّ هو ما يظهر في الصفّ */}
-      <div role="group" aria-label="Products per row" className="flex items-center gap-2">
-        <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <div className="flex flex-1 overflow-hidden rounded-xl border border-border lg:flex-none">
-          {GRID_CHOICES.map((n, i) => (
-            <button key={n} onClick={() => setCols(n)} aria-pressed={cols === n} aria-label={`${n} per row`}
-              className={`flex h-9 flex-1 items-center justify-center text-[12px] font-bold tabular-nums transition-colors lg:w-12 lg:flex-none ${i > 0 ? "border-s border-border" : ""} ${cols === n ? "bg-amber-400/15 text-amber-400" : "text-muted-foreground hover:bg-secondary/40"}`}>
-              {n}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Authenticity bar — minimal, always visible */}
       <div className="flex items-center gap-2 rounded-xl border border-emerald-400/15 bg-emerald-400/5 px-3 py-2">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
         <p className="flex-1 text-[10px] text-foreground/75">
           Every payment is held in escrow until you confirm the item arrived
         </p>
-        {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{`${fmtNum(data.totalEvaluated)} products`}</span>}
+        {catalogue.pages > 0 && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{`${catalogue.items.length}${catalogue.hasMore ? "+" : ""} products`}</span>}
       </div>
 
-      {/* Product grid — الكثافة تتبع الشاشة، لا رقماً ثابتاً. انظر GRID_COLS. */}
-      <div className={`grid ${GRID_COLS[cols]}`}>
-        {isLoading
-          ? Array.from({ length: cols === 2 ? 6 : cols * 3 }).map((_, i) => cols >= 6 ? <div key={i} className="aspect-square animate-pulse rounded-md bg-secondary" /> : <SkeletonCard key={i} />)
-          : data?.ranked.map(p => cols >= 6
-            ? <ProductThumb key={p.id} product={p} onOpen={setSelected} />
-            : <ProductCard key={p.id} product={p} onOpen={setSelected} currentUser={homeUser} />)
-        }
+      <div className="grid grid-cols-7 gap-1 lg:gap-2">
+        {catalogue.isLoading
+          ? Array.from({ length: HOME_COLS * 4 }).map((_, i) => <div key={i} className="aspect-square animate-pulse rounded-md bg-secondary" />)
+          : catalogue.items.map(p => <ProductThumb key={p.id} product={p} onOpen={setSelected} />)}
       </div>
+      <LoadMore cat={catalogue} label="Loading more products" />
 
       {showNearPicker && (
         <NearLocationModal
@@ -3273,7 +3322,8 @@ function HomeTab() {
         />
       )}
     </div>
-  )
+    {selected && <ProductDetail product={selected} onClose={() => setSelected(null)} />}
+  </>)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

@@ -579,6 +579,20 @@ export async function getProducts(o: { category?: string; limit?: number; search
     const { data } = await q; return await attachSellerAccountTypes(hideSeedCopies((data ?? []) as DBProduct[]))
   } catch { return [] }
 }
+// صفحة واحدة من الكتالوج. `more` يُقرأ من عدد الصفوف الخام قبل إخفاء نسخ البذور،
+// وإلا بدت صفحة ناقصة وكأنها الأخيرة. id فاصلٌ ثابت حتى لا يتكرّر منتج بين صفحتين.
+export async function getProductsPage(o: { category?: string; sort?: 'new' | 'price' | 'rating'; offset: number; limit: number }): Promise<{ rows: DBProduct[]; more: boolean }> {
+  let q = supabase.from('products').select('*').eq('active', true)
+  if (o.category) q = q.eq('category', o.category)
+  if (o.sort === 'price')  q = q.order('price', { ascending: true })
+  if (o.sort === 'rating') q = q.order('rating', { ascending: false, nullsFirst: false })
+  const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false })
+    .range(o.offset, o.offset + o.limit - 1)
+  // الخطأ يُرمى ولا يُبتلع: قائمة فارغة هنا كانت ستعني «انتهى المعروض».
+  if (error) throw new Error(error.message)
+  const raw = (data ?? []) as DBProduct[]
+  return { rows: await attachSellerAccountTypes(hideSeedCopies(raw)), more: raw.length === o.limit }
+}
 // كل كتابة على المنتجات تمرّ عبر /api/dabia/products (مصادقة + ملكية بـ service_role).
 // جدول products مُغلق للكتابة أمام العميل — القراءة فقط عامة.
 async function productsApi<T>(action: string, payload: Record<string, any> = {}): Promise<T | null> {

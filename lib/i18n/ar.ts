@@ -45,7 +45,7 @@ export const AR: Record<string, string> = {
   "The only seller listing this": "البائع الوحيد لهذا المنتج",
   "No other seller has listed it yet, so there is nothing to compare against": "لم يعرضه بائع آخر بعد، فلا سعر للمقارنة",
   "Whichever offer you pick, the payment is held until you confirm the item arrived. If it never does, the money comes back to you.": "أيّاً كان العرض الذي تختاره، تبقى الدفعة محجوزة حتى تؤكّد الوصول. وإن لم يصل المنتج يعود المال إليك.",
-  "Similar Products": "منتجات مشابهة", "Protected by escrow": "محميّ بالضمان", "Buy Now with Pi": "اشترِ الآن بـPi", "Sign in to buy": "سجّل الدخول للشراء",
+  "Similar Products": "منتجات مشابهة", "More Products": "منتجات أخرى", "Could not load products.": "تعذّر تحميل المنتجات.", "Try Again": "إعادة المحاولة", "Protected by escrow": "محميّ بالضمان", "Buy Now with Pi": "اشترِ الآن بـPi", "Sign in to buy": "سجّل الدخول للشراء",
   "Your rating": "تقييمك", "Submit Rating": "إرسال التقييم", "No reviews yet — be the first to rate this product.": "لا تقييمات بعد — كن أوّل من يقيّم هذا المنتج.",
   "Escrow": "ضمان", "Checkout": "إتمام الشراء", "Shipping details": "بيانات الشحن", "Shipping": "الشحن", "Arranged with seller": "يُتّفق عليه مع البائع",
   "Total": "المجموع", "Buyer protection:": "حماية المشتري:", "Processing…": "جارٍ المعالجة…", "Please fill all required (*) fields": "أكمل كل الحقول المطلوبة (*)",
@@ -110,6 +110,7 @@ const count = (n: number, one: string, two: string, few: string, many: string) =
 
 const PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^(\()?(\d+) reviews?(\))?$/, m => `${m[1] ?? ""}${count(+m[2], "تقييم واحد", "تقييمان", "تقييمات", "تقييماً")}${m[3] ?? ""}`],
+  [/^(\d+)\+ products$/, m => `أكثر من ${m[1]} منتج`],
   [/^(\d+) products?$/, m => count(+m[1], "منتج واحد", "منتجان", "منتجات", "منتجاً")],
   [/^(\d+) orders?$/,   m => count(+m[1], "طلب واحد", "طلبان", "طلبات", "طلباً")],
   [/^(\d+) items?$/,    m => count(+m[1], "عنصر واحد", "عنصران", "عناصر", "عنصراً")],
