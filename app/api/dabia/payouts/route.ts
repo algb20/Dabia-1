@@ -38,7 +38,7 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { escrowVerdict } from "@/lib/dabia/escrow"
+import { escrowVerdict, type StatusEvent } from "@/lib/dabia/escrow"
 import { notifyMany, pi, type NotifyInput } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piConfigured } from "@/lib/dabia/pi-platform"
@@ -58,6 +58,21 @@ const CRON_SECRET = process.env.CRON_SECRET
 const BATCH = 40
 /** أقصى عدد طلبات محجوزة تُفحص في التشغيلة الواحدة. */
 const SWEEP_BATCH = 200
+
+// الشكل الذي يقرؤه المسح. صريح لأنّ القالب `as any` هو ما أخفى غياب
+// has_open_dispute عن صفحة الطلبات: حقل مكتوب يتحقّق منه المُترجِم، وحقل
+// خلف قالب لا يتحقّق منه أحد. أيّ عمود يُحذف من select أدناه يصير خطأ بناء.
+type SweepOrder = {
+  id: number
+  user_id: number | null
+  seller_user_id: number | null
+  total_price: number | string | null
+  escrow_status: string | null
+  status: string | null
+  created_at: string | null
+  status_history: StatusEvent[] | null
+}
+
 
 /** A payout that has failed this many times stops being retried automatically. */
 const MAX_ATTEMPTS = 5
@@ -98,6 +113,7 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
     .eq("escrow_status", "held")
     .order("created_at", { ascending: true })
     .limit(SWEEP_BATCH)
+    .returns<SweepOrder[]>()
 
   if (!held?.length) return out
 
@@ -106,7 +122,7 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
     .from("order_disputes")
     .select("order_id")
     .eq("status", "open")
-    .in("order_id", held.map((o: any) => o.id))
+    .in("order_id", held.map((o) => o.id))
   const disputed = new Set((disputes ?? []).map((d: any) => d.order_id))
 
   const now = Date.now()
@@ -150,23 +166,23 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
     // Money just moved without anyone asking it to. Both sides are told.
     if (verdict.action === "release") {
       news.push({
-        userId: order.seller_user_id, kind: "payment",
+        userId: order.seller_user_id ?? 0, kind: "payment",
         title: "Payment released to you",
         body: `${pi(order.total_price)} for order #${order.id} was released automatically — the buyer did not raise a dispute within the confirmation window.`,
       })
       news.push({
-        userId: (order as any).user_id, kind: "order",
+        userId: order.user_id ?? 0, kind: "order",
         title: "Your order completed",
         body: `${pi(order.total_price)} for order #${order.id} was released to the seller, as the confirmation window passed without a dispute.`,
       })
     } else {
       news.push({
-        userId: (order as any).user_id, kind: "refund",
+        userId: order.user_id ?? 0, kind: "refund",
         title: "You were refunded",
         body: `The seller did not ship order #${order.id} in time, so ${pi(order.total_price)} was refunded to you automatically.`,
       })
       news.push({
-        userId: order.seller_user_id, kind: "order",
+        userId: order.seller_user_id ?? 0, kind: "order",
         title: "An order was refunded",
         body: `Order #${order.id} was refunded to the buyer because it was not shipped within the dispatch window.`,
       })
