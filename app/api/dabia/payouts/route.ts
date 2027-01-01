@@ -39,6 +39,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { escrowVerdict } from "@/lib/dabia/escrow"
+import { notifyMany, pi, type NotifyInput } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piConfigured } from "@/lib/dabia/pi-platform"
 
@@ -89,10 +90,11 @@ function authorised(req: NextRequest): boolean {
 // the same order.
 async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; refunded: number; errors: number }> {
   const out = { released: 0, refunded: 0, errors: 0 }
+  const news: NotifyInput[] = []
 
   const { data: held } = await admin
     .from("orders")
-    .select("id, seller_user_id, total_price, escrow_status, status, created_at, status_history")
+    .select("id, user_id, seller_user_id, total_price, escrow_status, status, created_at, status_history")
     .eq("escrow_status", "held")
     .order("created_at", { ascending: true })
     .limit(SWEEP_BATCH)
@@ -144,8 +146,34 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
 
     if (error || !claimed) { out.errors++; continue }
     if (verdict.action === "release") out.released++; else out.refunded++
+
+    // Money just moved without anyone asking it to. Both sides are told.
+    if (verdict.action === "release") {
+      news.push({
+        userId: order.seller_user_id, kind: "payment",
+        title: "Payment released to you",
+        body: `${pi(order.total_price)} for order #${order.id} was released automatically — the buyer did not raise a dispute within the confirmation window.`,
+      })
+      news.push({
+        userId: (order as any).user_id, kind: "order",
+        title: "Your order completed",
+        body: `${pi(order.total_price)} for order #${order.id} was released to the seller, as the confirmation window passed without a dispute.`,
+      })
+    } else {
+      news.push({
+        userId: (order as any).user_id, kind: "refund",
+        title: "You were refunded",
+        body: `The seller did not ship order #${order.id} in time, so ${pi(order.total_price)} was refunded to you automatically.`,
+      })
+      news.push({
+        userId: order.seller_user_id, kind: "order",
+        title: "An order was refunded",
+        body: `Order #${order.id} was refunded to the buyer because it was not shipped within the dispatch window.`,
+      })
+    }
   }
 
+  await notifyMany(admin, news)
   return out
 }
 

@@ -29,6 +29,7 @@
 // owed. See app/api/dabia/payouts/route.ts for how the queue drains.
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
+import { notify, pi } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { piUidFromToken, verifyPaymentForOrder } from "@/lib/dabia/pi-platform"
 import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
@@ -354,6 +355,12 @@ export async function POST(req: NextRequest) {
         )
       }
 
+      void notify(admin, {
+        userId: order.seller_user_id, kind: "payment",
+        title: "The buyer confirmed receipt",
+        body: `${pi(order.total_price)} for "${order.product_name ?? "your order"}" has been released to you.`,
+      })
+
       const { error } = await admin.from("orders").update({
         status: "delivered",
         escrow_status: "released",
@@ -449,6 +456,12 @@ export async function POST(req: NextRequest) {
       }).select().single()
       if (error) return NextResponse.json({ error: error.message }, { status: 400 })
 
+      void notify(admin, {
+        userId: order.seller_user_id, kind: "dispute",
+        title: "A buyer opened a dispute",
+        body: `Order #${order.id}: ${reason}. The payment stays held until this is settled.`,
+      })
+
       // Mark the order so the seller's list and the payout queue both see it.
       await admin.from("orders")
         .update({ tracking_note: `Dispute opened by buyer: ${reason}`, updated_at: new Date().toISOString() })
@@ -485,6 +498,15 @@ export async function POST(req: NextRequest) {
         const { data, error } = await admin.from("order_disputes").update({
           resolution_note: note ? `Seller disagrees: ${note}` : "Seller disagrees — awaiting review",
         }).eq("id", dispute.id).eq("status", "open").select().single()
+        if (!error) {
+          const { data: cOrder } = await admin.from("orders")
+            .select("user_id").eq("id", dispute.order_id).maybeSingle()
+          if (cOrder) void notify(admin, {
+            userId: cOrder.user_id, kind: "dispute",
+            title: "The seller disagrees with your dispute",
+            body: `Order #${dispute.order_id} stays open for review, and your payment stays held.`,
+          })
+        }
         return error
           ? NextResponse.json({ error: error.message }, { status: 400 })
           : NextResponse.json({ dispute: data, contested: true })
@@ -494,6 +516,19 @@ export async function POST(req: NextRequest) {
         status: outcome, resolution_note: note, resolved_at: new Date().toISOString(),
       }).eq("id", dispute.id).eq("status", "open").select().single()
       if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+      const { data: dOrder } = await admin.from("orders")
+        .select("user_id, total_price").eq("id", dispute.order_id).maybeSingle()
+      if (dOrder) {
+        void notify(admin, {
+          userId: dOrder.user_id,
+          kind: outcome === "refunded" ? "refund" : "dispute",
+          title: outcome === "refunded" ? "Your dispute ended in a refund" : "The seller answered your dispute",
+          body: outcome === "refunded"
+            ? `${pi(dOrder.total_price)} is being returned to you for order #${dispute.order_id}.`
+            : `The seller marked order #${dispute.order_id} resolved.${note ? ` They said: ${note}` : ""}`,
+        })
+      }
 
       if (outcome === "refunded") {
         // Money back, and the stock trigger puts the unit back on the shelf.
