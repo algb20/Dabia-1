@@ -65,7 +65,7 @@ type SubTier     = "free" | "pro" | "enterprise"
 type NotifType   = "price_drop" | "new_arrival" | "trending" | "order" | "auction" | "group_invite"
 
 interface Review       { id: number; author: string; rating: number; body: string; purchaseTxId: string; verified: boolean; timestamp: string }
-interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; inStock: boolean; deliveryDays: number; isOfficial: boolean; verified: boolean; rating: number; soldCount: number }
+interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; inStock: boolean; deliveryDays: number; isOfficial: boolean; verified: boolean; rating: number | null; soldCount: number }
 interface TrustIndex   { total: number; breakdown: { sales: number; reviews: number; reliability: number; activity: number }; verifiedSalesCount: number }
 // null حتى يصل السجلّ الحقيقي من القاعدة — لا رقم مُقدَّر
 interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
@@ -426,7 +426,7 @@ function timeLeft(iso: string) {
 // ولم تُبنَ بعد — راجع HANDOFF_SUMMARY.
 function getMerchantOffers(p: Product): MerchantOffer[] {
   return [
-    { merchantName: p.seller, accountType: (p.sellerAccountType ?? "standard") as AccountType, price: p.price, currency: "π", inStock: true, deliveryDays: 3, isOfficial: p.sellerAccountType === "official", verified: p.verified, rating: +(p.sellerTrust / 20).toFixed(1), soldCount: p.sold },
+    { merchantName: p.seller, accountType: (p.sellerAccountType ?? "standard") as AccountType, price: p.price, currency: "π", inStock: true, deliveryDays: 3, isOfficial: p.sellerAccountType === "official", verified: p.verified, rating: null, soldCount: p.sold },
   ]
 }
 
@@ -646,8 +646,18 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
           <Store className="h-4 w-4 text-emerald-400" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-[11px] font-bold text-emerald-400">Best price across Pi Network</p>
-          <p className="text-[10px] text-muted-foreground">{offers.length} verified merchants compared</p>
+          {/* "Best price across Pi Network · 1 verified merchants compared"
+              was three problems in two lines: a superlative drawn from a
+              sample of one, a verification nothing performs, and a plural
+              on the number 1. A single seller is stated as a single seller. */}
+          <p className="text-[11px] font-bold text-emerald-400">
+            {offers.length > 1 ? "Lowest of the offers listed here" : "The only seller listing this"}
+          </p>
+          <p className="text-[10px] text-muted-foreground">
+            {offers.length > 1
+              ? `${offers.length} sellers compared`
+              : "No other seller has listed it yet, so there is nothing to compare against"}
+          </p>
         </div>
         {savings > 0 && (
           <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-0.5 text-[10px] font-black text-emerald-400 border border-emerald-400/20">
@@ -683,8 +693,11 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
                     {offer.verified && <BadgeCheck className="h-3 w-3 text-emerald-400 shrink-0" />}
                   </div>
                   <div className="flex items-center gap-2 mt-0.5 text-[10px] text-muted-foreground">
-                    <span>{offer.rating} stars</span>
-                    <span>·</span>
+                    {/* Was "{rating} stars", computed as sellerTrust / 20
+                        from a sellerTrust that is the constant 80 — so every
+                        merchant in the catalogue read "4 stars", measured
+                        from nothing. Omitted until there is a real one. */}
+                    {offer.rating !== null && <><span>{offer.rating} stars</span><span>·</span></>}
                     <span>{offer.deliveryDays}-day delivery</span>
                     <span>·</span>
                     <span>{fmtNum(offer.soldCount)} sold</span>
@@ -692,8 +705,13 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
                 </div>
                 <div className="shrink-0 text-right">
                   <p className={`text-sm font-black ${idx === 0 ? "text-emerald-400" : "text-foreground"}`}>{fmtPi(offer.price)}</p>
+                  {/* "Best price" on the only row is a superlative over a
+                      set of one. It is a comparison, so it needs something
+                      to compare with. */}
                   {idx === 0
-                    ? <p className="text-[9px] font-bold text-emerald-400">Best price</p>
+                    ? (offers.length > 1
+                        ? <p className="text-[9px] font-bold text-emerald-400">Lowest here</p>
+                        : null)
                     : <p className="text-[9px] text-muted-foreground">+{fmtPi(offer.price - best.price)}</p>
                   }
                 </div>
@@ -1136,7 +1154,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
         <div className="flex border-b border-border shrink-0">
           {(["compare", "overview", "reviews"] as const).map(t => (
             <button key={t} onClick={() => setDetailTab(t)}
-              className={`flex-1 py-2.5 text-[12px] font-bold capitalize transition-colors ${detailTab === t ? "border-b-2 border-amber-400 text-amber-400" : "text-muted-foreground hover:text-foreground"}`}>
+              className={`flex-1 py-2.5 text-[12px] font-bold capitalize transition-colors ${detailTab === t ? "border-b-2 border-teal-500 text-teal-700 dark:text-teal-400" : "text-muted-foreground hover:text-foreground"}`}>
               {t === "compare" ? "Prices" : t === "overview" ? "Info" : "Reviews"}
             </button>
           ))}
@@ -3189,7 +3207,7 @@ function HomeTab() {
       {/* Authenticity bar — minimal, always visible */}
       <div className="flex items-center gap-2 rounded-xl border border-emerald-400/15 bg-emerald-400/5 px-3 py-2">
         <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-        <p className="flex-1 text-[10px] text-muted-foreground">
+        <p className="flex-1 text-[10px] text-foreground/75">
           Every payment is held in escrow until you confirm the item arrived
         </p>
         {data && <span className="shrink-0 text-[10px] font-bold text-emerald-400">{fmtNum(data.totalEvaluated)} products</span>}
@@ -4737,20 +4755,20 @@ export default function DabiaApp() {
               <button key="social" onClick={() => setTab("social")}
                 aria-current={effectiveTab === "social" ? "page" : undefined}
                 aria-label="Social"
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[52px] py-2.5 transition-colors relative ${effectiveTab === "social" ? "text-amber-400" : "text-muted-foreground hover:text-foreground"}`}>
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[52px] py-2.5 transition-colors relative ${effectiveTab === "social" ? "text-teal-700 dark:text-teal-400" : "text-muted-foreground hover:text-foreground"}`}>
                 {item.icon}
                 <span className="text-[10px] font-medium">{item.label}</span>
-                {effectiveTab === "social" && <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-amber-400" aria-hidden />}
+                {effectiveTab === "social" && <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-teal-500" aria-hidden />}
               </button>
             )
             return (
               <button key={item.key} onClick={() => setTab(item.key)}
                 aria-current={effectiveTab === item.key ? "page" : undefined}
                 aria-label={item.label}
-                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[52px] py-2.5 transition-colors relative ${effectiveTab === item.key ? "text-amber-400" : "text-muted-foreground hover:text-foreground"}`}>
+                className={`flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[52px] py-2.5 transition-colors relative ${effectiveTab === item.key ? "text-teal-700 dark:text-teal-400" : "text-muted-foreground hover:text-foreground"}`}>
                 {item.icon}
                 <span className="text-[10px] font-medium">{item.label}</span>
-                {effectiveTab === item.key && <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-amber-400" aria-hidden />}
+                {effectiveTab === item.key && <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-full bg-teal-500" aria-hidden />}
               </button>
             )
           })}
