@@ -17,10 +17,15 @@ function check(name: string, got: unknown, want: unknown) {
 }
 
 // ── نفس المرشِّح المطبَّق في المُصرِّف ────────────────────────────────
-type Payout = { id: number; order_id: number; amount: number }
-function splitPayable(pending: Payout[], releasedOrderIds: number[]) {
-  const released = new Set(releasedOrderIds)
-  const payable = pending.filter(p => released.has(p.order_id))
+type Payout = { id: number; order_id: number; amount: number; payee_user_id?: number | null }
+function splitPayable(pending: Payout[], releasedOrderIds: number[], refundedOrderIds: number[] = []) {
+  const stateOf = new Map<number, string>()
+  releasedOrderIds.forEach(id => stateOf.set(id, "released"))
+  refundedOrderIds.forEach(id => stateOf.set(id, "refunded"))
+  const payable = pending.filter(p => {
+    const want = p.payee_user_id ? "refunded" : "released"
+    return stateOf.get(p.order_id) === want
+  })
   return { payable, withheld: pending.length - payable.length }
 }
 
@@ -68,6 +73,28 @@ const owedOf = (rows: Payout[]) => Number(rows.reduce((s, p) => s + Number(p.amo
   const afterRecovery = splitPayable(queued, [10])
   check("بعد تعافي المسح: يُدفع", afterRecovery.payable.map(p => p.id), [1])
   check("ولا يُدفع مرّتين — صفٌّ واحد للطلب", afterRecovery.payable.length, 1)
+}
+
+
+// ── الاتّجاه: الاسترداد كان تغييرَ حالةٍ بلا حركة مال ─────────────────
+// الطلب يقول «مردود»، والمشتري يصله إشعار، والـPi لا يتحرّك. الاسترداد يمرّ
+// بنفس الطابور الآن، فالحالة التي تُجيز الدفع تختلف باختلاف المستفيد.
+{
+  const toSeller: Payout = { id: 1, order_id: 10, amount: 29 }
+  const toBuyer:  Payout = { id: 2, order_id: 11, amount: 50, payee_user_id: 7 }
+
+  const r = splitPayable([toSeller, toBuyer], [10], [11])
+  check("دفعة البائع ودفعة المشتري كلتاهما تُدفعان", r.payable.map(p => p.id), [1, 2])
+
+  // الخطأ الذي كان سيحدث لو فحصتُ released وحدها
+  check("فحص released وحدها كان سيحتجز كل استرداد",
+        splitPayable([toBuyer], [], []).withheld, 1)
+  check("استرداد على طلب مُحرَّر لا يُدفع",
+        splitPayable([toBuyer], [11], []).payable.length, 0)
+  check("دفعة بائع على طلب مردود لا تُدفع",
+        splitPayable([toSeller], [], [10]).payable.length, 0)
+  check("payee_user_id = null يعني البائع",
+        splitPayable([{ ...toSeller, payee_user_id: null }], [10], []).payable.length, 1)
 }
 
 console.log(`\nنجح ${pass} · فشل ${fail}\n`)

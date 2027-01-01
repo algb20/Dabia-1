@@ -70,6 +70,7 @@ create table if not exists public.seller_payouts (
   status          text not null default 'pending'
                   check (status in ('pending', 'sent', 'settled', 'failed', 'cancelled')),
   reason          text not null default 'escrow_release',
+  -- escrow_release | escrow_auto_release | buyer_refund | dispute_refund
   -- Pi's own identifiers for the App-to-User payment that settles this row.
   pi_payment_id   text,
   pi_tx_id        text,
@@ -79,6 +80,21 @@ create table if not exists public.seller_payouts (
   updated_at      timestamptz not null default now(),
   settled_at      timestamptz
 );
+
+-- المستفيد. فارغ = البائع (كل الصفوف القديمة)، وإلا المشتري في الاسترداد.
+--
+-- A refund used to be a status change and nothing more: the order read
+-- 'refunded', the buyer was even notified, and the Pi never moved. Refunds go
+-- through this same queue now, paid to the buyer, so the word in the database
+-- and the money on the chain mean the same thing.
+--
+-- add column if not exists, so this is safe whether the table was just created
+-- above or already existed from an earlier run of this script.
+alter table public.seller_payouts
+  add column if not exists payee_user_id bigint;
+
+comment on column public.seller_payouts.payee_user_id is
+  'Who receives this payment. Null means the seller (seller_user_id); set for a buyer refund.';
 
 -- One payout per order. A repeated confirmReceived must not queue a second.
 create unique index if not exists seller_payouts_order_id_key

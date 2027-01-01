@@ -156,6 +156,19 @@ async function sweepEscrow(admin: SupabaseClient): Promise<{ released: number; r
       // because the order never reads released. The money is already owed to
       // the right seller, so carry on to the update and finish the release.
       if (qErr && (qErr as any).code !== "23505") { out.errors++; continue }
+    } else {
+      // A refund was a status change and nothing else — the order read
+      // "refunded", the buyer was notified, and the Pi never moved. It goes
+      // through the same queue, paid to the buyer.
+      const { error: rErr } = await admin.from("seller_payouts").insert({
+        order_id:       order.id,
+        seller_user_id: order.seller_user_id,
+        payee_user_id:  order.user_id,
+        amount:         order.total_price,
+        status:         "pending",
+        reason:         "buyer_refund",
+      })
+      if (rErr && (rErr as any).code !== "23505") { out.errors++; continue }
     }
 
     const { data: claimed, error } = await admin.from("orders").update({
@@ -215,7 +228,7 @@ export async function GET(req: NextRequest) {
 
   const { data: pending, error } = await admin
     .from("seller_payouts")
-    .select("id, order_id, seller_user_id, amount, attempts")
+    .select("id, order_id, seller_user_id, payee_user_id, amount, attempts")
     .eq("status", "pending")
     .lt("attempts", MAX_ATTEMPTS)
     .order("created_at", { ascending: true })
@@ -240,14 +253,20 @@ export async function GET(req: NextRequest) {
   let payable = pending ?? []
   let withheld = 0
   if (payable.length) {
-    const { data: releasedOrders } = await admin
+    // Direction decides which order state authorises the payment: a payout to
+    // the seller needs "released", a refund to the buyer needs "refunded".
+    // Checking only for "released" would withhold every refund forever.
+    const { data: settledOrders } = await admin
       .from("orders")
-      .select("id")
+      .select("id, escrow_status")
       .in("id", payable.map((p) => p.order_id))
-      .eq("escrow_status", "released")
-    const releasedIds = new Set((releasedOrders ?? []).map((o) => o.id))
+      .in("escrow_status", ["released", "refunded"])
+    const stateOf = new Map((settledOrders ?? []).map((o) => [o.id, o.escrow_status]))
     const before = payable.length
-    payable = payable.filter((p) => releasedIds.has(p.order_id))
+    payable = payable.filter((p) => {
+      const want = p.payee_user_id ? "refunded" : "released"
+      return stateOf.get(p.order_id) === want
+    })
     withheld = before - payable.length
   }
 
@@ -311,8 +330,8 @@ export async function GET(req: NextRequest) {
 
     try {
       const { data: seller } = await admin
-        .from("users").select("pi_uid").eq("id", row.seller_user_id).maybeSingle()
-      if (!seller?.pi_uid) throw new Error("Seller has no Pi account to pay")
+        .from("users").select("pi_uid").eq("id", row.payee_user_id ?? row.seller_user_id).maybeSingle()
+      if (!seller?.pi_uid) throw new Error("The payee has no Pi account to pay")
 
       const paymentId: string = await pi.createPayment({
         amount:   Number(row.amount),

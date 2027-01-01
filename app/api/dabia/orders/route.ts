@@ -381,7 +381,7 @@ export async function POST(req: NextRequest) {
     // ── المشتري يطلب الإلغاء/الاسترداد — المشتري صاحب الطلب فقط ──────────
     case "requestCancellation": {
       const { data: order } = await admin.from("orders")
-        .select("id, user_id, status, escrow_status").eq("id", Number(body.orderId)).maybeSingle()
+        .select("id, user_id, seller_user_id, total_price, status, escrow_status").eq("id", Number(body.orderId)).maybeSingle()
       if (!order || String(order.user_id) !== meId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
@@ -403,12 +403,39 @@ export async function POST(req: NextRequest) {
         )
       }
 
+      // Queue the money back before the order says it went back. This path
+      // only runs before the order ships, so the buyer is owed the full
+      // amount — but it still has to be owed to them on a row, not just
+      // implied by a status.
+      const { error: qErr } = await admin.from("seller_payouts").insert({
+        order_id:       order.id,
+        seller_user_id: order.seller_user_id,
+        payee_user_id:  order.user_id,
+        amount:         order.total_price,
+        status:         "pending",
+        reason:         "buyer_refund",
+      })
+      if (qErr && (qErr as any).code !== "23505") {
+        return NextResponse.json(
+          { error: "Could not queue the refund, so the payment stays held. Nothing was lost — try again." },
+          { status: 503 },
+        )
+      }
+
       const { error } = await admin.from("orders").update({
         status: "cancelled",
         escrow_status: "refunded",
         tracking_note: `Cancelled by buyer: ${String(body.reason ?? "").slice(0, 500)}`,
         updated_at: new Date().toISOString(),
       }).eq("id", order.id).eq("escrow_status", "held")
+
+      if (!error) {
+        void notify(admin, {
+          userId: order.user_id, kind: "refund",
+          title: "Your cancellation is being refunded",
+          body: `${pi(order.total_price)} for order #${order.id} is on its way back to you.`,
+        })
+      }
 
       return NextResponse.json({ ok: !error })
     }
@@ -534,6 +561,30 @@ export async function POST(req: NextRequest) {
       let refundLanded = false
       if (outcome === "refunded") {
         // Money back, and the stock trigger puts the unit back on the shelf.
+        // The refund has to be queued before the order reads refunded, the
+        // same way a release is queued before it reads released: otherwise
+        // there is a window where the order says the money went back and no
+        // row says to whom. Until this commit there was no row at all — the
+        // status changed, the buyer was notified, and the Pi never moved.
+        if (dOrder) {
+          const { error: qErr } = await admin.from("seller_payouts").insert({
+            order_id:       dispute.order_id,
+            seller_user_id: dispute.seller_id,
+            payee_user_id:  dOrder.user_id,
+            amount:         dOrder.total_price,
+            status:         "pending",
+            reason:         "dispute_refund",
+          })
+          // 23505: already queued by an earlier attempt — owed to the right
+          // person either way, so carry on and finish the refund.
+          if (qErr && (qErr as any).code !== "23505") {
+            return NextResponse.json(
+              { error: "Could not queue the refund, so the payment stays held. Nothing was lost — try again." },
+              { status: 503 },
+            )
+          }
+        }
+
         const { error: refundErr } = await admin.from("orders").update({
           status: "cancelled", escrow_status: "refunded",
           tracking_note: "Refunded after dispute", updated_at: new Date().toISOString(),

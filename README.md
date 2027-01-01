@@ -43,6 +43,10 @@ The rules are pure functions in [`lib/dabia/escrow.ts`](lib/dabia/escrow.ts),
 derived from `created_at` and `status_history` — no extra schema — and covered
 by 27 tests including both boundaries of each window.
 
+A release and a refund both go through the same queue — a refund is a payment
+to the buyer, not a status change. Nothing is paid out of that queue until the
+order itself reads the state that authorises it.
+
 ## What is deliberately absent
 
 Claims we cannot back are worth more gone than present. Removed during
@@ -118,7 +122,7 @@ Run in order, in the Supabase SQL editor:
 ### Tests
 
 ```bash
-npm run test:trust     # 84 tests: money, rate limits, escrow, listings
+npm run test:trust     # 104 tests: money, rate limits, escrow, listings, payouts
 ```
 
 No network, no database — pure rules, so they run anywhere.
@@ -130,4 +134,4 @@ than hidden, so the surface does not promise what it is not yet running.
 
 Everything else described above is implemented and verified: 28 routes return
 200 with no console or network errors, contrast measured at 0 failures against
-WCAG AA in both themes, and 84 tests pass.
+WCAG AA in both themes, and 104 tests pass.
