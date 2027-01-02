@@ -107,7 +107,7 @@ npm run dev
 | `PI_TESTNET_VALIDATION_KEY` | Domain check for the Testnet app, if Pi asks for it |
 | `CRON_SECRET` | The daily job: unfinished payments, plans that ended, payouts |
 | `DABIA_ADMIN_IDS` | User ids allowed into `/admin`, comma separated. Defaults to the owner's account |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Device notifications. Without both, the app never asks for permission |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional. Device notifications use a key pair derived on the server from the service key when these are not set |
 
 Without the server keys, API routes return `Not configured` (503). That is
 correct behaviour, not a fault.
@@ -161,4 +161,4 @@ than hidden, so the surface does not promise what it is not yet running.
 
 Everything else described above is implemented and verified: 28 routes return
 200 with no console or network errors, contrast measured at 0 failures against
-WCAG AA in both themes, and 354 checks pass.
+WCAG AA in both themes, and 359 checks pass.

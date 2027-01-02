@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { usePush } from "@/hooks/use-push"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import { deleteAccount } from "@/lib/dabia/db"
 import { useTranslation, LANGUAGES } from "@/hooks/use-translation"
@@ -13,7 +14,7 @@ export default function SettingsPage() {
   const { user, logout } = useUserAuth()
   const { lang, setLang, translating } = useTranslation()
   const [theme,  setTheme]  = useState("dark")
-  const [notifs, setNotifs] = useState(true)
+  const push = usePush()
   const [search, setSearch] = useState("")
   const [showLangModal, setShowLangModal] = useState(false)
   const [saved,  setSaved]  = useState(false)
@@ -21,7 +22,6 @@ export default function SettingsPage() {
 
   useEffect(() => {
     setTheme(localStorage.getItem("dabia_theme") || "light")
-    setNotifs(localStorage.getItem("dabia_notifs") !== "false")
   }, [])
 
   const applyTheme = (t: string) => {
@@ -37,7 +37,6 @@ export default function SettingsPage() {
   const toggleThemeQuick = () => applyTheme(theme === "dark" ? "light" : "dark")
 
   const handleSave = () => {
-    localStorage.setItem("dabia_notifs", String(notifs))
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -152,12 +151,18 @@ export default function SettingsPage() {
               <Bell className="h-4 w-4 text-amber-400" />
               <p className="text-sm font-bold">Notifications</p>
             </div>
-            <button onClick={() => setNotifs(!notifs)}
-              className={`relative h-6 w-11 rounded-full transition-colors ${notifs ? "bg-amber-400" : "bg-border"}`}>
-              <div className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${notifs ? "translate-x-5" : "translate-x-0.5"}`} />
+            <button onClick={() => push.set(push.state !== "on")} disabled={!user || push.busy || !push.state || push.state === "unsupported" || push.state === "blocked"}
+              role="switch" aria-checked={push.state === "on"} aria-label="Notifications on this device"
+              className={`relative h-6 w-11 rounded-full transition-colors disabled:opacity-50 ${push.state === "on" ? "bg-amber-400" : "bg-border"}`}>
+              <div className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${push.state === "on" ? "translate-x-5" : "translate-x-0.5"}`} />
             </button>
           </div>
-          <p className="text-[11px] text-muted-foreground mt-1.5">{notifs ? "✓ Enabled" : "✗ Disabled"}</p>
+          <p role="status" className="mt-1.5 text-[11px] text-muted-foreground">{!user ? "Sign in with Pi to turn on notifications."
+            : push.failed ? "Could not turn on notifications. Please try again."
+            : push.state === "on" ? "On. Orders, offers and price drops reach this device even when Dabia is closed."
+            : push.state === "blocked" ? "Blocked for Dabia in your browser. Allow notifications in the browser settings, then come back."
+            : push.state === "unsupported" ? "This browser cannot show phone notifications. You still get them inside Dabia."
+            : "Off. You still get notifications inside Dabia."}</p>
         </div>
 
         {/* Legal */}

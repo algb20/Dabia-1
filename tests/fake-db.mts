@@ -4,6 +4,7 @@ import { NextRequest } from "next/server"
 export type Row = Record<string, any>
 export const db: Record<string, Row[]> = {}
 export const UNIQUE: Record<string, (r: Row) => string | null> = {
+  push_subscriptions: (r) => r.endpoint,
   payment_intents: (r) => r.pi_payment_id, orders: (r) => r.pi_payment_id ?? null, pi_payments_in: (r) => r.pi_payment_id,
   product_offers: (r) => (["pending", "countered", "accepted"].includes(r.status) ? `${r.product_id}/${r.buyer_id}` : null),
   seller_coupons: (r) => `${r.seller_id}/${r.code}`, store_settings: (r) => String(r.seller_id), brand_applications: (r) => String(r.user_id),

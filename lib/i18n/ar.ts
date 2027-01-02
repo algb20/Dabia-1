@@ -464,6 +464,14 @@ export const AR: Record<string, string> = {
   "See payments": "عرض المدفوعات",
   "This money goes straight to your Pi wallet.": "يصل هذا المال مباشرة إلى محفظة Pi الخاصة بك.",
   "Sent": "أُرسل",
+  "Sign in with Pi to turn on notifications.": "سجّل الدخول عبر Pi لتشغيل الإشعارات.",
+  "Could not turn on notifications. Please try again.": "تعذّر تشغيل الإشعارات. حاول مرة أخرى.",
+  "On. Orders, offers and price drops reach this device even when Dabia is closed.": "تعمل. تصلك الطلبات والعروض وانخفاض الأسعار على هذا الجهاز حتى وDabia مغلق.",
+  "Blocked for Dabia in your browser. Allow notifications in the browser settings, then come back.": "محظورة لتطبيق Dabia في متصفّحك. اسمح بالإشعارات من إعدادات المتصفّح ثم عُد.",
+  "This browser cannot show phone notifications. You still get them inside Dabia.": "هذا المتصفّح لا يعرض إشعارات الهاتف. تبقى الإشعارات تصلك داخل Dabia.",
+  "Off. You still get notifications inside Dabia.": "متوقّفة. تبقى الإشعارات تصلك داخل Dabia.",
+  "Get these on your phone": "استلمها على هاتفك",
+  "Turn on": "تشغيل",
 }
 
 // صيغ العدد العربية: 1 مفرد، 2 مثنّى، 3–10 جمع، وما فوقها مفرد.
@@ -545,6 +553,7 @@ const PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^(.+) can now activate the Official Brand plan\.$/, m => `يمكن لـ ${m[1]} الآن تفعيل باقة «العلامة الرسمية».`],
   [/^Option (\d+)$/, m => `الخيار ${m[1]}`],
   [/^Products \((\d+)\)$/, m => `المنتجات (${m[1]})`],
+  [/^(\d+) unread$/, m => (m[1] === "0" ? "كلها مقروءة" : `${m[1]} غير مقروء`)],
 ]
 
 export function translateAr(text: string): string | null {

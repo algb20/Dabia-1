@@ -1,4 +1,5 @@
 'use client'
+import { disconnectPush } from "@/lib/dabia/push-client"
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
@@ -219,6 +220,8 @@ export function useUserAuth() {
 
   // ── تسجيل الخروج ──────────────────────────────────────────────────────
   const logout = useCallback(async () => {
+    // قبل مسح الرمز: الخادم يحتاجه ليفصل هذا الجهاز عن الحساب. لا يؤخّر الخروج أكثر من ثانيتين.
+    await Promise.race([disconnectPush().catch(() => {}), new Promise((r) => setTimeout(r, 2000))])
     try {
       localStorage.removeItem(K_CACHE)
       localStorage.removeItem(K_UID)

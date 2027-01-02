@@ -2,6 +2,9 @@
 import { POST as store } from "../app/api/dabia/store/route"
 import { POST as wallet } from "../app/api/dabia/wallet/route"
 import { POST as admin } from "../app/api/dabia/admin/route"
+import { createECDH, createPublicKey, verify } from "node:crypto"
+import webpush from "web-push"
+import { DELETE as pushDelete, GET as pushGet, POST as pushPost } from "../app/api/dabia/push/route"
 import { call, db, finish, t } from "./fake-db.mts"
 import { matchesSearch, productNews } from "../lib/dabia/alerts"
 import { details } from "../lib/dabia/insights"
@@ -84,6 +87,18 @@ db.orders = [{ id: 90, seller_user_id: 2, user_id: 1, total_price: 7, escrow_sta
 db.seller_payouts = [{ id: 1, seller_user_id: 2, payee_user_id: null, amount: 3, status: "pending" }, { id: 2, seller_user_id: 2, payee_user_id: null, amount: 4, status: "settled" }, { id: 3, seller_user_id: 2, payee_user_id: 1, amount: 9, status: "pending" }]
 r = await call(wallet, {}, "seller"); t("أرباح البائع: محجوز وفي الطريق ووصل", r.b.earnings.held === 7 && r.b.earnings.onTheWay === 3 && r.b.earnings.sent === 4, r)
 r = await call(wallet, {}, "buyer"); t("والمسترَدّ يظهر للمشتري وحده", r.b.earnings.onTheWay === 9 && r.b.earnings.held === 0, r)
+
+// إشعار الجهاز: المفتاح يُشتقّ على الخادم، والمتصفح يتحقّق من التوقيع به
+const pushKey = (await (await pushGet()).json()).publicKey as string, raw = Buffer.from(pushKey, "base64url")
+t("مفتاح عام صالح ولا يحمل السرّ", raw.length === 65 && raw[0] === 4 && !pushKey.includes(process.env.SUPABASE_SERVICE_ROLE_KEY!))
+const dev = createECDH("prime256v1"); dev.generateKeys()
+const sent = webpush.generateRequestDetails({ endpoint: "https://push.example.com/x", keys: { p256dh: dev.getPublicKey("base64url"), auth: Buffer.alloc(16, 1).toString("base64url") } }, "{}")
+const [jh, jp, sig] = String(sent.headers.Authorization).match(/t=([^,]+)/)![1].split("."), jwk = createPublicKey({ key: { kty: "EC", crv: "P-256", x: raw.subarray(1, 33).toString("base64url"), y: raw.subarray(33).toString("base64url") }, format: "jwk" })
+t("والتوقيع يطابقه", verify("sha256", Buffer.from(`${jh}.${jp}`), { key: jwk, dsaEncoding: "ieee-p1363" }, Buffer.from(sig, "base64url")))
+db.push_subscriptions = []; const device = { endpoint: "https://push.example.com/d", p256dh: "a", auth: "b" }
+await call(pushPost, device, "buyer"); await call(pushPost, device, "seller")
+t("الجهاز يتبع آخر حساب دخل منه", db.push_subscriptions.length === 1 && Number(db.push_subscriptions[0].user_id) === 2, db.push_subscriptions)
+await call(pushDelete, device, "buyer"); t("لا يفصله حساب آخر", db.push_subscriptions.length === 1); await call(pushDelete, device, "seller"); t("والخروج يفصله", db.push_subscriptions.length === 0)
 
 // تواريخ الباقة والترجمة
 const at = Date.parse("2027-01-10T00:00:00Z"), iso = (d: Date) => d.toISOString().slice(0, 10)

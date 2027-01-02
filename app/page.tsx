@@ -21,6 +21,8 @@ import { remember, recent, forgetRecent, type RecentItem } from "@/lib/dabia/rec
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
 import { usePiNetworkAuthentication } from "@/hooks/use-pi-network-authentication"
 import { useTranslation, LANGUAGES } from "@/hooks/use-translation"
+import { connectPush } from "@/lib/dabia/push-client"
+import { usePush } from "@/hooks/use-push"
 import { supabase, getProducts, getProductsPage, getOrdersByBuyer, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
 import { Progress } from "@/components/ui/progress"
 import { rankByImageSimilarity } from "@/lib/image-search"
@@ -52,21 +54,6 @@ declare global {
       createPayment: (data: any, callbacks: any) => void
     }
   }
-}
-
-// ─── Push Notification Helpers ────────────────────────────────────────────────
-function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/")
-  const raw = atob(base64)
-  const arr = new Uint8Array(raw.length)
-  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i)
-  return arr.buffer as ArrayBuffer
-}
-function arrayBufferToBase64(buf: ArrayBuffer | null): string {
-  if (!buf) return ""
-  return btoa(String.fromCharCode(...new Uint8Array(buf)))
-    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1350,6 +1337,7 @@ function OrderPlacedSheet({ order, onClose }: { order: DBOrder; onClose: () => v
 
 // ─── Notification panel ───────────────────────────────────────────────────────
 const NotifPanel = memo(function NotifPanel({ notifs, onClose }: { notifs: RealNotif[]; onClose: () => void }) {
+  const push = usePush()
   const iconMap: Record<string, React.ReactNode> = {
     payment: <Wallet className="h-4 w-4 text-emerald-400" />, refund: <Receipt className="h-4 w-4 text-blue-400" />,
     account: <ShieldCheck className="h-4 w-4 text-amber-400" />,
@@ -1379,8 +1367,14 @@ const NotifPanel = memo(function NotifPanel({ notifs, onClose }: { notifs: RealN
       <header className="flex items-center gap-3 border-b border-border px-4 py-3 pt-safe shrink-0">
         <button onClick={onClose} className="rounded-xl border border-border p-2 hover:bg-secondary" aria-label="Close"><X className="h-4 w-4" /></button>
         <p className="text-sm font-bold">Notifications</p>
-        <span className="ml-auto text-[11px] text-muted-foreground">{notifs.filter(n => !n.read).length} unread</span>
+        <span className="ml-auto text-[11px] text-muted-foreground">{`${notifs.filter(n => !n.read).length} unread`}</span>
       </header>
+      {push.state === "off" && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-border bg-secondary/30 px-4 py-2.5">
+          <p className="flex-1 text-[12px] font-semibold">{push.failed ? "Could not turn on notifications. Please try again." : "Get these on your phone"}</p>
+          <button onClick={() => push.set(true)} disabled={push.busy} className="btn-primary flex min-h-9 items-center rounded-xl px-4 text-[12px] font-bold text-black disabled:opacity-50">Turn on</button>
+        </div>
+      )}
       <div className="flex-1 overflow-y-auto">
         {notifs.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground py-16">
@@ -4198,31 +4192,8 @@ export default function DabiaApp() {
   // تسجيل Service Worker (Offline + Push) مرة واحدة عند التحميل
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(async reg => {
-      // اطلب إذن Push إذا كان المستخدم مسجّلاً ولم يسبق الاشتراك
-      if (!dbUser?.id) return
-      if (!("Notification" in window) || !reg.pushManager || Notification.permission === "denied") return
-      try {
-        const res = await fetch("/api/dabia/push")
-        const { publicKey } = await res.json()
-        if (!publicKey) return   // لا يُطلب إذن لإشعارات لا يستطيع الخادم إرسالها
-        if (Notification.permission === "default" && await Notification.requestPermission() !== "granted") return
-        const existing = await reg.pushManager.getSubscription()
-        const sub = existing ?? await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        })
-        await fetch("/api/dabia/push", {
-          method: "POST",
-          headers: await buildAuthHeaders(),
-          body: JSON.stringify({
-            endpoint: sub.endpoint,
-            p256dh:   arrayBufferToBase64(sub.getKey("p256dh")),
-            auth:     arrayBufferToBase64(sub.getKey("auth")),
-          }),
-        })
-      } catch {}
-    }).catch(() => {})
+    // جهاز فُعِّلت إشعاراته من قبل يُربط بالحساب الحالي؛ الإذن لا يُطلب هنا.
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(() => (dbUser?.id ? connectPush(false) : undefined)).catch(() => {})
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dbUser?.id])
 
