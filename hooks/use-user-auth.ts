@@ -6,7 +6,7 @@ import {
   loginOrRegisterWithPi, updateUser, tryAutoVerify, meetsVerificationRequirements, supabase,
   VERIFICATION_REQUIREMENTS, type DBUser
 } from '@/lib/dabia/db'
-import { setPiAccessToken, setPiWebToken, clearPiToken } from '@/lib/dabia/auth-headers'
+import { authenticatePi, setPiWebToken, clearPiToken } from '@/lib/dabia/auth-headers'
 
 export type { DBUser as DabiaUser }
 
@@ -144,13 +144,10 @@ export function useUserAuth() {
     try {
       const Pi = typeof window !== 'undefined' ? (window as any).Pi : undefined
       if (!Pi) throw new Error('Open Dabia inside Pi Browser to continue with Pi')
-      try { Pi.init?.({ version: '2.0', sandbox: false }) } catch {}
-      const auth = await Pi.authenticate(['username', 'payments'], () => {})
+      const auth = await authenticatePi()
       const uid      = auth?.user?.uid || ''
       const username = auth?.user?.username || ''
       if (!uid) throw new Error('Could not read your Pi identity — try again')
-      // التقاط رمز Pi لإعادة استخدامه في مصادقة مسارات API الحسّاسة (الطلبات…)
-      try { setPiAccessToken(auth?.accessToken ?? null) } catch {}
 
       const res = await loginOrRegisterWithPi(uid, username)
       if (!res.ok || !res.user) throw new Error(res.error || 'Pi sign-in failed')
@@ -225,6 +222,8 @@ export function useUserAuth() {
     try {
       localStorage.removeItem(K_CACHE)
       localStorage.removeItem(K_UID)
+      // ما يخصّ صاحب الحساب على هذا الجهاز: عنوان التوصيل وما شاهده.
+      for (const k of ['dabia_ship', 'dabia_recent']) localStorage.removeItem(k)
       clearPiToken()
       await supabase.auth.signOut() // إنهاء الجلسة الحقيقية — وليس فقط مسح الكاش المحلي
     } catch {}

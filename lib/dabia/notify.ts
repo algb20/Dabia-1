@@ -20,14 +20,17 @@
 // design, and the callers do not await a result they would act on.
 // ═══════════════════════════════════════════════════════════════════════════
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { pushTo } from "@/lib/dabia/push"
 
-export type NotifyKind = "payment" | "order" | "refund" | "dispute"
+export type NotifyKind = "payment" | "order" | "refund" | "dispute" | "deal" | "new_arrival" | "account"
 
 export interface NotifyInput {
   userId: number | string
   kind: NotifyKind
   title: string
   body: string
+  /** صفحة داخل التطبيق تُفتح عند اللمس. */
+  link?: string
 }
 
 /**
@@ -42,7 +45,9 @@ export async function notify(admin: SupabaseClient, n: NotifyInput): Promise<voi
       type:    n.kind,
       title:   n.title.slice(0, 120),
       body:    n.body.slice(0, 400),
+      link:    n.link ?? null,
     })
+    await pushTo(admin, userId, n.title, n.body, n.link)
   } catch {
     // مقصود: الإشعار مجاملة، لا يُسقط العملية التي يُبلّغ عنها
   }
@@ -59,8 +64,10 @@ export async function notifyMany(admin: SupabaseClient, list: NotifyInput[]): Pr
         type:    n.kind,
         title:   n.title.slice(0, 120),
         body:    n.body.slice(0, 400),
+        link:    n.link ?? null,
       }))
     if (rows.length) await admin.from("notifications").insert(rows)
+    await Promise.allSettled(list.slice(0, 50).map((n) => pushTo(admin, Number(n.userId), n.title, n.body, n.link)))
   } catch {
     /* كما أعلاه */
   }

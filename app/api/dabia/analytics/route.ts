@@ -3,6 +3,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
+import { adminId } from "@/lib/dabia/admins"
 
 // خريطة رموز البلدان → الأسماء (أشيع البلدان في منطقتنا + العالمية)
 const COUNTRY_NAMES: Record<string, string> = {
@@ -59,21 +60,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-const ADMIN_EMAILS = new Set(["maskmal088@gmail.com"])
-
 export async function GET(req: NextRequest) {
   const adminClient = getAdminClient()
   if (!adminClient) return NextResponse.json({ error: "Not configured" }, { status: 503 })
-
-  // التحقق من أن الطالب أدمين عبر Supabase JWT
-  const auth = req.headers.get("Authorization") ?? ""
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : ""
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { data: { user } } = await adminClient.auth.getUser(token)
-  if (!user?.email || !ADMIN_EMAILS.has(user.email)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
+  if (!(await adminId(req, adminClient))) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
 
   const [summary, byCountry, byPage, byDevice] = await Promise.all([
     adminClient.from("analytics_summary").select("*").single(),

@@ -484,13 +484,9 @@ export async function tryAutoVerify(user: DBUser): Promise<DBUser> {
     const emailSignal = getBusinessEmailSignal(user)
     if (emailSignal.domainVerified) {
       try {
-        const { data: { session } } = await supabase.auth.getSession()
         const res = await fetch('/api/dabia/verify-business', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {}),
-          },
+          headers: await buildAuthHeaders(),
           body: JSON.stringify({ storeName: user.store_name, websiteUrl: user.website_url }),
         })
         const verify = await res.json()
@@ -503,17 +499,6 @@ export async function tryAutoVerify(user: DBUser): Promise<DBUser> {
   }
 
   return user
-}
-
-export async function getPendingUsers(): Promise<DBUser[]> {
-  try { const { data } = await supabase.from('users').select(USER_PUBLIC_COLS).eq('status','pending').order('created_at',{ascending:false}); return (data??[]) as DBUser[] } catch { return [] }
-}
-// موافقة/رفض الأدمن — عبر دالة موثوقة تتحقق أن المُنفِّذ حسابه admin فعلاً
-export async function approveUser(id: string): Promise<DBUser | null> {
-  try { const { data, error } = await supabase.rpc('admin_set_user_status', { p_user_id: Number(id), p_status: 'active' }); return error ? null : (data as DBUser) } catch { return null }
-}
-export async function rejectUser(id: string): Promise<DBUser | null> {
-  try { const { data, error } = await supabase.rpc('admin_set_user_status', { p_user_id: Number(id), p_status: 'suspended' }); return error ? null : (data as DBUser) } catch { return null }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1128,14 +1113,6 @@ async function meApi<T>(action: string, payload: Record<string, any> = {}): Prom
   } catch { return null }
 }
 
-export async function createOrder(d: DBOrder): Promise<DBOrder> {
-  // الملكية (user_id) والحالة الأولية يفرضهما الخادم من الهوية — لا نرسلهما ثقةً.
-  const res = await ordersApi<{ order?: DBOrder; error?: string }>('create', { order: d })
-  if (!res?.order) throw new Error(res?.error || 'Could not create order')
-  // خصم المخزون يتم تلقائياً في القاعدة عبر trigger عند إدراج الطلب.
-  return res.order
-}
-
 // طلبات المشتري — يتابع كل مشترياته
 export async function getOrdersByBuyer(_bid: string): Promise<DBOrder[]> {
   const res = await ordersApi<{ orders?: DBOrder[] }>('listBuyer')
@@ -1216,7 +1193,9 @@ export async function getRealNotifications(userId: string): Promise<RealNotif[]>
     // 3) تنبيهات انخفاض السعر — منتج حفظته أصبح الآن ضمن تخفيض/عرض محدود (إعلامية)
     const now = Date.now()
     const saved = await getSavedProducts(userId)
+    const told = new Set(notifs.map(n => n.link))
     saved.forEach(p => {
+      if (told.has(`/p/${p.id}`)) return   // وصله تنبيه محفوظ عن المنتج نفسه
       const dealActive = !!p.deal_ends_at && new Date(p.deal_ends_at).getTime() > now
       const discounted = p.original_price != null && p.original_price > p.price
       if (!dealActive && !discounted) return
@@ -1225,7 +1204,7 @@ export async function getRealNotifications(userId: string): Promise<RealNotif[]>
         id: `deal-${p.id}`, type: "deal",
         title: pct ? `Price drop · ${pct}% off` : "Limited-time offer",
         body: `"${p.name}" you saved is now ${p.price}π${discounted ? ` (was ${p.original_price}π)` : ""}.`,
-        time: p.updated_at || p.deal_ends_at || new Date().toISOString(), read: true,
+        time: p.updated_at || p.deal_ends_at || new Date().toISOString(), read: true, link: `/p/${p.id}`,
       })
     })
 
@@ -1243,13 +1222,6 @@ export interface DBReport {
 export async function reportContent(reporterId: string, targetType: 'post' | 'user' | 'product', targetId: string, reason: string, description?: string): Promise<boolean> {
   try { const { error } = await supabase.rpc('report_content', { p_reporter: Number(reporterId), p_type: targetType, p_target: String(targetId), p_reason: reason, p_desc: description ?? null }); return !error } catch { return false }
 }
-export async function adminListReports(adminId: string): Promise<DBReport[]> {
-  try { const { data, error } = await supabase.rpc('admin_list_reports', { p_admin: Number(adminId) }); if (error || !data) return []; return data as DBReport[] } catch { return [] }
-}
-export async function adminResolveReport(adminId: string, reportId: string, status: 'reviewed' | 'actioned' | 'dismissed', deleteTarget = false): Promise<boolean> {
-  try { const { error } = await supabase.rpc('admin_resolve_report', { p_admin: Number(adminId), p_report: Number(reportId), p_status: status, p_delete_target: deleteTarget }); return !error } catch { return false }
-}
-
 // عدد الإشعارات غير المقروءة (المحفوظة فقط) — لشارة الجرس
 export async function getNotificationsUnread(userId: string): Promise<number> {
   return (await meApi<{ count?: number }>('notificationsUnread'))?.count ?? 0
@@ -1279,19 +1251,6 @@ export async function getWalletBalance(_userId: string): Promise<number> {
 // تسجيل معاملة محفظة + تحديث الرصيد ذرّياً عبر دالة موثوقة في القاعدة.
 // لم يعد التطبيق يكتب wallet_balance مباشرة (حارس القاعدة يمنع ذلك)، فالرصيد
 // لا يمكن العبث به من الواجهة. تتطلب جلسة مصادقة صاحب الحساب.
-export async function addWalletTransaction(tx: DBWalletTransaction): Promise<boolean> {
-  try {
-    const { error } = await supabase.rpc('apply_wallet_tx', {
-      p_user_id:     Number(tx.user_id),
-      p_type:        tx.type,
-      p_amount:      tx.amount,
-      p_description: tx.description,
-      p_pi_tx_id:    tx.pi_tx_id ?? null,
-    })
-    return !error
-  } catch { return false }
-}
-
 export async function getWalletTransactions(userId: string): Promise<DBWalletTransaction[]> {
   try {
     const { data } = await supabase.from('wallet_transactions').select('*')
@@ -1315,13 +1274,6 @@ export async function requestWithdrawal(userId: string, amount: number): Promise
 export async function listWithdrawals(userId: string): Promise<DBWithdrawal[]> {
   return (await meApi<{ withdrawals?: DBWithdrawal[] }>('withdrawals'))?.withdrawals ?? []
 }
-export async function adminListWithdrawals(adminId: string): Promise<DBWithdrawal[]> {
-  try { const { data, error } = await supabase.rpc('admin_list_withdrawals', { p_admin: Number(adminId) }); if (error || !data) return []; return data as DBWithdrawal[] } catch { return [] }
-}
-export async function markWithdrawalPaid(adminId: string, reqId: string, txId: string, status: 'paid' | 'rejected' = 'paid'): Promise<boolean> {
-  try { const { error } = await supabase.rpc('mark_withdrawal_paid', { p_admin: Number(adminId), p_req: Number(reqId), p_txid: txId, p_status: status }); return !error } catch { return false }
-}
-
 // ═══════════════════════════════════════════════════════════════════════════════
 // STORAGE — رفع الملفات
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1891,24 +1843,6 @@ export async function joinGroupDeal(dealId: string, userId: string): Promise<{ o
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Failed to join' }
   }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// SUBSCRIPTIONS — اشتراكات Pro/Enterprise حقيقية ودائمة (Supabase، وليس ذاكرة)
-// القراءة والكتابة تتمّان حصراً من جهة الخادم بعميل Service Role في
-// lib/dabia/db/admin.ts، بعد التحقق الحقيقي من دفعة Pi في مسار
-// app/api/dabia/subscriptions/route.ts. لا يُسمح للعميل العلني (anon) بالكتابة
-// المباشرة، لذا لا توجد هنا دوال تعمل بعميل anon. هذا التعريف للنوع فقط.
-// ═══════════════════════════════════════════════════════════════════════════════
-export interface DBSubscription {
-  id?:          string
-  user_id:      string
-  tier:         'pro' | 'enterprise'
-  activated_at: string
-  expires_at:   string
-  paid_in_pi:   number
-  pi_tx_id:     string
-  created_at?:  string
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

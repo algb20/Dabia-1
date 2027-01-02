@@ -41,6 +41,41 @@ export function setPiAccessToken(token: string | null): void {
   piAccessToken = token || null
 }
 
+// ── دفعة سابقة لم تكتمل ─────────────────────────────────────────────────────
+// Pi يبلّغ عنها عند كل مصادقة، ولا يقبل دفعة جديدة قبل إنهائها. الخادم يقرّر:
+// ما دُفع فعلاً يُكمَل ويُسلَّم، وما لم يُدفع يُلغى.
+export type Earlier = { ok: boolean; kind?: "order" | "subscription" | "none"; cancelled?: boolean; order?: any; error?: string }
+const recovering = new Map<string, Promise<Earlier>>()
+
+export function recoverPayment(paymentId: string, token: string): Promise<Earlier> {
+  const running = recovering.get(paymentId)
+  if (running) return running
+  const job = fetch("/api/dabia/payments", {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Pi-Token": token },
+    body: JSON.stringify({ action: "recover", paymentId }),
+  }).then((r) => r.json()).catch(() => ({ ok: false, error: "Could not reach Dabia. Check your connection and try again." }))
+    .then((r: Earlier) => { if (!r.ok) recovering.delete(paymentId); return r })
+  recovering.set(paymentId, job)
+  return job
+}
+
+/** المصادقة الوحيدة في التطبيق: تلتقط الرمز وتُنهي أي دفعة معلّقة قبل أن تعود. */
+export async function authenticatePi(): Promise<{ user: { uid: string; username: string }; accessToken: string; earlier: Earlier | null }> {
+  const Pi = typeof window !== "undefined" ? (window as any).Pi : undefined
+  if (!Pi) throw new Error("Open Dabia inside Pi Browser to continue with Pi")
+  try { Pi.init?.({ version: "2.0", sandbox: false }) } catch {}
+  // قد يصل البلاغ قبل الرمز أو بعده.
+  let open = "", token = "", earlier: Earlier | null = null
+  const auth = await Pi.authenticate(["username", "payments"], (p: any) => {
+    open = String(p?.identifier ?? "")
+    if (token && open) void recoverPayment(open, token)
+  })
+  token = auth?.accessToken ?? ""
+  if (token) piAccessToken = token
+  if (token && open) earlier = await recoverPayment(open, token)
+  return { user: auth?.user, accessToken: token, earlier }
+}
+
 export async function buildAuthHeaders(opts: { withPi?: boolean } = {}): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
 
@@ -58,8 +93,7 @@ export async function buildAuthHeaders(opts: { withPi?: boolean } = {}): Promise
   // 2) مستخدم Pi — رمز من الذاكرة أو نطلبه بصمت داخل Pi Browser
   if (!piAccessToken && typeof window !== "undefined" && (window as any).Pi && isPiClient()) {
     try {
-      const auth = await (window as any).Pi.authenticate(["username", "payments"], () => {})
-      piAccessToken = auth?.accessToken ?? null
+      await authenticatePi()
     } catch { /* تعذّر — تبقى الترويسة بلا مصادقة فيرفض الخادم */ }
   }
   if (piAccessToken) headers["X-Pi-Token"] = piAccessToken

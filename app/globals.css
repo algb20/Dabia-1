@@ -182,7 +182,9 @@
   }
 
   main {
-    contain: layout style;
+    /* بلا layout: هو يحبس النوافذ الثابتة داخل main، فيغطّي رأس التطبيق وشريطه
+       السفلي زرّ الإغلاق وزرّ الدفع. */
+    contain: style;
   }
 
   img {
@@ -458,7 +460,7 @@
   button, a { -webkit-tap-highlight-color: transparent; }
 
   /* Page-level fade in */
-  main > div { animation: fade-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+  main > div { animation: fade-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 
   /* ══════════════════════════════════════════════════════════
      PREMIUM UI ELEMENTS

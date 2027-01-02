@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient } from "@/lib/dabia/db/admin"
+import { resolveUserId } from "@/lib/dabia/db/resolve-user"
 
 // تحقق تلقائي حقيقي من وجود الشركة/المتجر على الإنترنت — يبحث فعلياً عبر
 // Serper.dev (واجهة بحث Google) بدل أي محاكاة. يحتاج متغيّر بيئة SERPER_API_KEY
@@ -16,26 +17,15 @@ interface SerperResult {
 
 export async function POST(req: NextRequest) {
   try {
-    // ── Auth gate: resolve userId from the verified JWT, never trust the body ──
+    // ── Auth gate: resolve userId from the verified token, never trust the body ──
     const admin = getAdminClient()
     if (!admin) {
       return NextResponse.json({ verified: false, confidence: "unavailable", detail: "Server not configured" }, { status: 503 })
     }
-    const authHeader = req.headers.get("Authorization") ?? ""
-    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : ""
-    if (!token) {
+    const userId = Number(await resolveUserId(req, admin))
+    if (!userId) {
       return NextResponse.json({ verified: false, confidence: "unavailable", detail: "Authentication required" }, { status: 401 })
     }
-    const { data: { user: authUser }, error: authErr } = await admin.auth.getUser(token)
-    if (authErr || !authUser) {
-      return NextResponse.json({ verified: false, confidence: "unavailable", detail: "Invalid or expired session" }, { status: 401 })
-    }
-    // Map auth_id → app users.id (bigint)
-    const { data: appUser } = await admin.from("users").select("id").eq("auth_id", authUser.id).maybeSingle()
-    if (!appUser?.id) {
-      return NextResponse.json({ verified: false, confidence: "unavailable", detail: "Account not found" }, { status: 404 })
-    }
-    const userId = appUser.id  // authoritative — not from request body
 
     const { storeName, websiteUrl } = await req.json()
     if (!storeName || typeof storeName !== "string") {

@@ -16,9 +16,9 @@
 // row was created with status "confirmed" — which is what the seller sees
 // before they ship.
 //
-// Now an order cannot exist without a payment that Pi itself confirms is
-// real, finished, made by this buyer, for this listing, and covering this
-// total — and that no other order has already used. The money path is:
+// Now an order cannot exist without a payment that Pi itself confirms. It is
+// created by the payment route (lib/dabia/checkout.ts) from the row saved
+// before Pi was told to charge; there is no way to create one from here.
 //
 //   buyer pays ──► escrow_status 'held'   (we hold it; seller is not paid)
 //   seller ships ──► status 'shipped'     (escrow untouched)
@@ -32,7 +32,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { pickAccount } from "@/lib/dabia/identity"
 import { notify, pi } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
-import { piUidFromToken, verifyPaymentForOrder } from "@/lib/dabia/pi-platform"
+import { piUidFromToken } from "@/lib/dabia/pi-platform"
 import { rateLimit, sharedRateLimit, callerKey, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 import type { SupabaseClient } from "@supabase/supabase-js"
 
@@ -74,19 +74,6 @@ async function resolveCaller(req: NextRequest, admin: SupabaseClient): Promise<C
   return null
 }
 
-// الحقول التي يُسمح للمشتري بكتابتها عند إنشاء الطلب (قائمة بيضاء صارمة —
-// تمنع حقن escrow_status أو status أو seller_user_id مزيّف عبر الجسم).
-//
-// Deliberately excludes everything that describes *what is being bought*,
-// *for how much*, and *whether it was paid for*. Those are read from the
-// products row and from Pi. Only the delivery details and the quantity come
-// from the buyer.
-const CREATE_FIELDS = [
-  "product_id", "quantity",
-  "recipient_name", "recipient_phone", "ship_country", "ship_city",
-  "ship_address", "ship_postal", "shipping_address",
-] as const
-
 // الحالات التي يملك البائع ضبطها. لا تشمل أي حالة تمسّ المال: تحرير الضمان
 // للمشتري وحده، والاسترداد لمسار النزاع.
 //
@@ -121,8 +108,7 @@ export async function POST(req: NextRequest) {
 
   // Keyed on the resolved identity, not the address: an attacker can rotate
   // addresses for nothing, but a Pi account costs them a real sign-up.
-  const budget = action === "create" ? LIMITS.orderCreate
-    : ["listBuyer", "listSeller", "getById", "getByNumber", "getDispute", "listSellerDisputes"].includes(action)
+  const budget = ["listBuyer", "listSeller", "getById", "getByNumber", "getDispute", "listSellerDisputes"].includes(action)
       ? LIMITS.orderRead : LIMITS.write
   const actionKey = `orders:${action}:${callerKey(req, meId)}`
   const verdict = rateLimit(actionKey, budget.limit, budget.windowMs)
@@ -131,123 +117,6 @@ export async function POST(req: NextRequest) {
   if (sharedAction && !sharedAction.ok) return tooMany(sharedAction.retryAfter)
 
   switch (action) {
-    // ── إنشاء طلب — بعد دفع حقيقي مُتحقَّق منه فقط ───────────────────────────
-    case "create": {
-      const src = body?.order ?? {}
-      const row: Record<string, any> = { user_id: Number(meId) } // الملكية من الهوية لا من الجسم
-      for (const f of CREATE_FIELDS) if (src[f] !== undefined) row[f] = src[f]
-
-      if (row.product_id === undefined || row.product_id === null) {
-        return NextResponse.json({ error: "Missing product_id" }, { status: 400 })
-      }
-
-      // ── السعر والبائع من القاعدة لا من العميل ──────────────────────────
-      // The buyer controls the request body, so pricing an order from it means
-      // pricing it from the buyer. Read the listing instead: it is the same row
-      // the storefront renders and the same one the payment check validates
-      // against, so the three agree by construction rather than by trust.
-      const { data: product } = await admin
-        .from("products")
-        .select("id, name, image, price, active, stock, seller_user_id, seller_name")
-        .eq("id", row.product_id)
-        .maybeSingle()
-
-      if (!product) return NextResponse.json({ error: "Product not found" }, { status: 404 })
-      if (product.active === false) {
-        return NextResponse.json({ error: "This listing is no longer available" }, { status: 409 })
-      }
-
-      // A seller buying their own listing is how a fake sales record is built:
-      // pay yourself, confirm receipt, collect a completed order and a review.
-      if (product.seller_user_id != null && String(product.seller_user_id) === meId) {
-        return NextResponse.json({ error: "You cannot buy your own listing" }, { status: 409 })
-      }
-
-      const rawQty = Number(row.quantity ?? 1)
-      const quantity = Number.isFinite(rawQty) && rawQty >= 1 ? Math.floor(rawQty) : 1
-      if (quantity > 999) {
-        return NextResponse.json({ error: "Quantity is too large" }, { status: 400 })
-      }
-
-      const unitPrice = Number(product.price)
-      if (!Number.isFinite(unitPrice) || unitPrice < 0) {
-        return NextResponse.json({ error: "This listing is not priced" }, { status: 409 })
-      }
-      const totalPrice = Number((unitPrice * quantity).toFixed(4))
-
-      // Stock is tracked but was never checked on order, so a listing with one
-      // unit left could be ordered many times over. Only enforced when the
-      // seller actually tracks stock — a null means "untracked", not "zero".
-      if (product.stock !== null && product.stock !== undefined) {
-        const stock = Number(product.stock)
-        if (Number.isFinite(stock) && stock < quantity) {
-          return NextResponse.json(
-            { error: stock <= 0 ? "This item is out of stock" : `Only ${stock} left in stock` },
-            { status: 409 },
-          )
-        }
-      }
-
-      // ── الدفع: لا طلب بلا دفعة حقيقية مكتملة ───────────────────────────
-      const paymentId = String(src.pi_payment_id ?? "").trim()
-      const check = await verifyPaymentForOrder({
-        paymentId,
-        buyerPiUid: me.piUid,
-        productId: product.id,
-        requiredAmount: totalPrice,
-      })
-      if (!check.ok) {
-        return NextResponse.json({ error: check.error }, { status: check.status })
-      }
-
-      // One payment, one order. Pi settles a payment once; without this, the
-      // same settled payment could be quoted on order after order, each one a
-      // free item. The unique index in db/trust-and-escrow.sql is what makes
-      // this hold under two requests racing — this check is the clear error
-      // message, not the guarantee.
-      const { data: already } = await admin
-        .from("orders").select("id").eq("pi_payment_id", paymentId).maybeSingle()
-      if (already) {
-        return NextResponse.json(
-          { error: "This payment has already been used for another order." },
-          { status: 409 },
-        )
-      }
-
-      row.quantity       = quantity
-      row.unit_price     = unitPrice
-      row.total_price    = totalPrice
-      row.product_name   = product.name
-      row.product_image  = product.image
-      row.seller_user_id = product.seller_user_id
-      row.seller_name    = product.seller_name
-      row.pi_payment_id  = paymentId
-      row.pi_tx_id       = check.payment.transaction?.txid ?? null
-      row.status         = "confirmed"   // القيمة الأولية يفرضها الخادم دائماً
-      row.escrow_status  = "held"        // المال محجوز حتى يؤكّد المشتري الاستلام
-
-      const { data, error } = await admin.from("orders").insert(row).select().single()
-      if (error) {
-        // 23505 is a unique violation: the race the check above cannot close.
-        if ((error as any).code === "23505") {
-          return NextResponse.json(
-            { error: "This payment has already been used for another order." },
-            { status: 409 },
-          )
-        }
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-
-      // Stock is decremented by a trigger on this insert, not here. Two
-      // requests racing for the last unit both read the same count from the
-      // select above, so decrementing in application code loses one of them.
-      // See orders_decrement_stock in db/trust-and-escrow.sql: a single
-      // UPDATE ... SET stock = stock - n inside the inserting transaction is
-      // atomic against other writers, and the check above is only there to
-      // give the buyer a clear message before they are charged.
-      return NextResponse.json({ order: data })
-    }
-
     // ── طلبات المشتري ────────────────────────────────────────────────────
     case "listBuyer": {
       const { data } = await admin.from("orders").select("*")
@@ -352,7 +221,8 @@ export async function POST(req: NextRequest) {
         status:    "pending",
         reason:    "escrow_release",
       })
-      if (payoutErr) {
+      // 23505: queued by an earlier try whose update then failed. Carry on.
+      if (payoutErr && (payoutErr as any).code !== "23505") {
         return NextResponse.json(
           { error: "Could not queue the seller's payout, so escrow was left held. Nothing was lost — try again." },
           { status: 503 },

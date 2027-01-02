@@ -10,7 +10,6 @@
 // يُكتب داخل الكود إطلاقاً. عنوان المشروع ليس سرّاً فيُقبل له قيمة افتراضية.
 // ═══════════════════════════════════════════════════════════════════════════
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
-import type { DBSubscription } from "./index"
 
 // حارس دفاعي: هذا العميل يحمل صلاحيات Service Role ويجب ألّا يعمل في المتصفح
 // إطلاقاً. في Next.js لا تُحزَّم معالِجات مسارات API إلى العميل، لكن هذا الحارس
@@ -62,42 +61,6 @@ export function getAdminClient(): SupabaseClient | null {
   return cached
 }
 
-// ── Subscriptions (server-authoritative) ────────────────────────────────────
-// كتابة/قراءة الاشتراكات تتم حصراً هنا بعميل الخادم بعد التحقق الحقيقي من دفعة
-// Pi في مسار API. هذا يسمح لاحقاً بإقفال جدول subscriptions أمام العميل العلني
-// (anon) تماماً دون كسر الميزة.
-export async function upsertSubscriptionAdmin(
-  admin: SupabaseClient,
-  s: Omit<DBSubscription, "id" | "created_at">,
-): Promise<DBSubscription | null> {
-  const { data, error } = await admin
-    .from("subscriptions")
-    .upsert(s, { onConflict: "user_id" })
-    .select()
-    .single()
-  if (error) return null
-  return data as DBSubscription
-}
-
-export async function getSubscriptionAdmin(
-  admin: SupabaseClient,
-  userId: string,
-): Promise<DBSubscription | null> {
-  const { data } = await admin
-    .from("subscriptions")
-    .select("*")
-    .eq("user_id", userId)
-    .maybeSingle()
-  const sub = data as DBSubscription | null
-  // اشتراك منتهي فعلياً يُعامل كغير موجود (نفس سلوك الدالة السابقة).
-  if (sub && new Date(sub.expires_at).getTime() < Date.now()) {
-    // انتهى الاشتراك → نزع الشارة تلقائياً حتى تختفي عن منتجاته ومنشوراته.
-    await setUserAccountTypeAdmin(admin, userId, "standard")
-    return null
-  }
-  return sub ?? null
-}
-
 // منح/نزع شارة نوع الحساب — سلطة الخادم وحده (يتجاوز حارس العميل عبر service_role).
 // تُستدعى بعد التحقّق الحقيقي من دفعة Pi، فتصبح الشارة فعلية على المستوى التقني
 // لا مجرّد واجهة: enterprise → official، pro → premium، وعند الانتهاء → standard.
@@ -116,22 +79,4 @@ export async function setUserAccountTypeAdmin(
 export const TIER_TO_ACCOUNT_TYPE: Record<string, "premium" | "official"> = {
   pro: "premium",
   enterprise: "official",
-}
-
-// إرسال push notification لمستخدم بعد إنشاء إشعار حقيقي
-// يُستدعى من route handlers الخادم فقط — لا يُستورَد في المتصفح
-export async function sendPushToUser(
-  userId: string,
-  title: string,
-  message: string,
-  url = "/",
-): Promise<void> {
-  try {
-    const base = process.env.NEXT_PUBLIC_APP_URL ?? "https://dabia4490.pinet.com"
-    await fetch(`${base}/api/dabia/push`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "send", userId, title, message, url }),
-    })
-  } catch {}
 }

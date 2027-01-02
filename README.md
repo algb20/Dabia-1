@@ -83,7 +83,7 @@ development, each after checking whether the structure behind it existed:
 ## Stack
 
 Next.js 15 (App Router) · TypeScript · Tailwind · Supabase (Postgres + RLS) ·
-Pi SDK · Vercel. 35 pages, 14 API routes.
+Pi SDK · Vercel. 40 pages, 20 API routes.
 
 Two surfaces from one deployment: the Pi app at `/`, and **Dabia Discover** at
 `/discover` — a public price-comparison site, outside Pi Browser only.
@@ -105,7 +105,9 @@ npm run dev
 | `PI_WALLET_PRIVATE_SEED` | Paying sellers (A2U) |
 | `PI_TESTNET_API_KEY`, `PI_TESTNET_WALLET_SEED` | The Testnet app's five test payments (`/testnet`). Test network only |
 | `PI_TESTNET_VALIDATION_KEY` | Domain check for the Testnet app, if Pi asks for it |
-| `CRON_SECRET` | The payout sweep endpoint |
+| `CRON_SECRET` | The daily job: unfinished payments, plans that ended, payouts |
+| `DABIA_ADMIN_IDS` | User ids allowed into `/admin`, comma separated. Defaults to the owner's account |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Device notifications. Without both, the app never asks for permission |
 
 Without the server keys, API routes return `Not configured` (503). That is
 correct behaviour, not a fault.
@@ -134,10 +136,20 @@ lockdown it grants `anon` execute on an RPC, confirms `anon` can call it, runs
 the script, and confirms `anon` cannot — both overloads — while `service_role`
 still can. 20 checks.
 
+### Payments
+
+What a payment is for (product, locked price, address, or plan) is written to
+`payment_intents` **before** Pi is told to take the money, and everything after
+reads that row. A browser that closes half way loses nothing: the next sign-in
+or the daily job finishes the payment, or cancels it if Pi never took it. Rules
+are in [`lib/dabia/checkout.ts`](lib/dabia/checkout.ts). Plans are one-off
+payments for 1, 3 or 12 months; Pi's subscription contracts run on Testnet
+only, so nothing renews by itself.
+
 ### Tests
 
 ```bash
-npm run test:trust     # money, rate limits, escrow, listings, payouts
+npm run test:trust     # money, plans, offers, coupons, escrow, listings, payouts, admin
 ```
 
 No network, no database — pure rules, so they run anywhere.
@@ -149,4 +161,4 @@ than hidden, so the surface does not promise what it is not yet running.
 
 Everything else described above is implemented and verified: 28 routes return
 200 with no console or network errors, contrast measured at 0 failures against
-WCAG AA in both themes, and 104 tests pass.
+WCAG AA in both themes, and 352 checks pass.

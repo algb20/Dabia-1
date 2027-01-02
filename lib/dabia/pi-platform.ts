@@ -103,83 +103,14 @@ export async function completePiPayment(paymentId: string, txid: string) {
   return { ok: res.ok, data: await res.json().catch(() => null) }
 }
 
-// ── فحص الدفعة مقابل الطلب ───────────────────────────────────────────────────
+/** Closes a payment the Pioneer never submitted, so it cannot block the next one. */
+export async function cancelPiPayment(paymentId: string) {
+  const res = await fetch(`${PI_API_BASE}/payments/${encodeURIComponent(paymentId)}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Key ${PI_API_KEY}` },
+  })
+  return { ok: res.ok }
+}
 
 /** Floating-point slack, so an exact payment is never rejected for 1e-9. */
 export const AMOUNT_EPSILON = 1e-6
-
-export type PaymentCheck =
-  | { ok: true; payment: PiPayment }
-  | { ok: false; status: number; error: string }
-
-/**
- * The one question worth asking before an order exists: is this a real,
- * finished Pi payment, made by this buyer, for this product, covering this
- * much?
- *
- * Every argument that describes the purchase must come from our own database,
- * never from the request body. The buyer controls the body; they do not
- * control the products row.
- */
-export async function verifyPaymentForOrder(opts: {
-  paymentId: string
-  /** The buyer's Pi uid, established by a verified token or their account row. */
-  buyerPiUid: string | null
-  /** The product id this order is for, as our database knows it. */
-  productId: string | number
-  /** The total this order must cover, computed from our own price column. */
-  requiredAmount: number
-}): Promise<PaymentCheck> {
-  const { paymentId, buyerPiUid, productId, requiredAmount } = opts
-
-  if (!piConfigured()) {
-    return { ok: false, status: 503, error: "Payments are not configured on this server." }
-  }
-  if (!paymentId) {
-    return { ok: false, status: 402, error: "This order has no payment." }
-  }
-
-  const payment = await getPiPayment(paymentId)
-  if (!payment) {
-    return { ok: false, status: 402, error: "Pi does not recognise this payment." }
-  }
-
-  if (payment.status?.cancelled || payment.status?.user_cancelled) {
-    return { ok: false, status: 409, error: "This payment was cancelled." }
-  }
-
-  // The payment must be finished. An approved-but-unsettled payment is a
-  // promise, and an order created against a promise is an order the seller
-  // ships for nothing if the Pioneer walks away before submitting it.
-  const settled =
-    payment.status?.developer_completed === true ||
-    payment.status?.transaction_verified === true
-  if (!settled) {
-    return { ok: false, status: 402, error: "This payment has not completed yet." }
-  }
-
-  // Whose payment is it? Without this, one Pioneer could quote another's
-  // payment identifier and have an order created off someone else's money.
-  if (buyerPiUid && payment.user_uid && payment.user_uid !== buyerPiUid) {
-    return { ok: false, status: 403, error: "This payment belongs to another account." }
-  }
-
-  // What was it for? The buyer writes the metadata, so this does not prove
-  // intent on its own — but together with the amount check it stops a payment
-  // for a cheap item being spent on an expensive one.
-  const paidFor = payment.metadata?.productId
-  if (paidFor !== undefined && String(paidFor) !== String(productId)) {
-    return { ok: false, status: 409, error: "This payment was made for a different listing." }
-  }
-
-  const paid = Number(payment.amount)
-  if (!Number.isFinite(paid) || paid + AMOUNT_EPSILON < requiredAmount) {
-    return {
-      ok: false,
-      status: 402,
-      error: `This payment does not cover the order (${requiredAmount}π required).`,
-    }
-  }
-
-  return { ok: true, payment }
-}

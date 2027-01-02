@@ -1,85 +1,41 @@
-// POST /api/dabia/push/subscribe  — حفظ اشتراك push للجهاز
-// POST /api/dabia/push/send       — إرسال push لمستخدم (server-side)
-// DELETE /api/dabia/push/subscribe — إلغاء الاشتراك
-
+// اشتراك الجهاز في الإشعارات. الإرسال ليس هنا: كان متاحاً لأي شخص بلا هويّة،
+// فيستطيع غريب إرسال أي نصّ وأي رابط إلى أي مستخدم. صار داخل الخادم وحده.
 import { NextRequest, NextResponse } from "next/server"
-import webpush from "web-push"
 import { getAdminClient } from "@/lib/dabia/db/admin"
+import { resolveUserId } from "@/lib/dabia/db/resolve-user"
+import { pushPublicKey } from "@/lib/dabia/push"
+import { callerKey, rateLimit, tooMany, LIMITS } from "@/lib/dabia/rate-limit"
 
-const VAPID_PUBLIC  = process.env.VAPID_PUBLIC_KEY  ?? ""
-const VAPID_PRIVATE = process.env.VAPID_PRIVATE_KEY ?? ""
-const VAPID_EMAIL   = "mailto:support@dabiaapp.com"
-
-if (VAPID_PUBLIC && VAPID_PRIVATE) {
-  webpush.setVapidDetails(VAPID_EMAIL, VAPID_PUBLIC, VAPID_PRIVATE)
-}
-
-async function getAuthUser(req: NextRequest) {
-  const admin = getAdminClient()
-  if (!admin) return null
-  const token = (req.headers.get("Authorization") ?? "").replace("Bearer ", "")
-  if (!token) return null
-  const { data: { user } } = await admin.auth.getUser(token)
-  return user ?? null
-}
-
-// ── GET: ارجع المفتاح العام لـ VAPID للمتصفح ───────────────────────────
 export async function GET() {
-  return NextResponse.json({ publicKey: VAPID_PUBLIC })
+  return NextResponse.json({ publicKey: pushPublicKey() })
 }
 
-// ── POST: حفظ اشتراك جديد أو إرسال push ──────────────────────────────────
+async function caller(req: NextRequest) {
+  const admin = getAdminClient()
+  const me = admin ? await resolveUserId(req, admin) : null
+  return admin && me ? { admin, me } : null
+}
+
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({}))
-  const admin = getAdminClient()
-  if (!admin) return NextResponse.json({ error: "Not configured" }, { status: 503 })
-
-  // ── إرسال push (action=send) — من الخادم داخلياً ──────────────────────
-  if (body.action === "send") {
-    const { userId, title, message, url } = body
-    if (!userId || !title) return NextResponse.json({ error: "Missing fields" }, { status: 400 })
-    if (!VAPID_PUBLIC || !VAPID_PRIVATE) {
-      return NextResponse.json({ ok: true, warning: "VAPID not configured" })
-    }
-    const { data: subs } = await admin
-      .from("push_subscriptions")
-      .select("endpoint,p256dh,auth")
-      .eq("user_id", String(userId))
-    if (!subs?.length) return NextResponse.json({ ok: true, sent: 0 })
-
-    const payload = JSON.stringify({ title, body: message ?? "", url: url ?? "/" })
-    const results = await Promise.allSettled(
-      subs.map(s =>
-        webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload)
-      )
-    )
-    const sent = results.filter(r => r.status === "fulfilled").length
-    return NextResponse.json({ ok: true, sent })
-  }
-
-  // ── حفظ اشتراك ─────────────────────────────────────────────────────────
-  const authUser = await getAuthUser(req)
-  if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { endpoint, p256dh, auth } = body
-  if (!endpoint || !p256dh || !auth) {
+  const gate = rateLimit(`push:${callerKey(req)}`, LIMITS.write.limit, LIMITS.write.windowMs)
+  if (!gate.ok) return tooMany(gate.retryAfter)
+  const c = await caller(req)
+  if (!c) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const { endpoint, p256dh, auth } = await req.json().catch(() => ({}) as any)
+  // الخادم يتصل بهذا العنوان لاحقاً، فلا يُقبل إلا عنوان https عام.
+  let host = ""
+  try { const u = new URL(endpoint); host = u.protocol === "https:" ? u.hostname : "" } catch {}
+  if (!host.includes(".") || /^[\d.]+$|^\[|\.(local|internal)$/.test(host) || typeof p256dh !== "string" || typeof auth !== "string")
     return NextResponse.json({ error: "Missing subscription fields" }, { status: 400 })
-  }
-
-  await admin.from("push_subscriptions").upsert(
-    { user_id: authUser.id, endpoint, p256dh, auth, updated_at: new Date().toISOString() },
-    { onConflict: "endpoint" }
-  )
-  return NextResponse.json({ ok: true })
+  const { error } = await c.admin.from("push_subscriptions").upsert(
+    { user_id: c.me, endpoint, p256dh, auth, updated_at: new Date().toISOString() }, { onConflict: "endpoint" })
+  return NextResponse.json({ ok: !error }, { status: error ? 502 : 200 })
 }
 
-// ── DELETE: إلغاء الاشتراك ─────────────────────────────────────────────────
 export async function DELETE(req: NextRequest) {
-  const admin = getAdminClient()
-  if (!admin) return NextResponse.json({ error: "Not configured" }, { status: 503 })
-  const authUser = await getAuthUser(req)
-  if (!authUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  const { endpoint } = await req.json().catch(() => ({}))
-  if (endpoint) await admin.from("push_subscriptions").delete().eq("endpoint", endpoint)
+  const c = await caller(req)
+  if (!c) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const { endpoint } = await req.json().catch(() => ({}) as any)
+  if (endpoint) await c.admin.from("push_subscriptions").delete().eq("endpoint", endpoint).eq("user_id", c.me)
   return NextResponse.json({ ok: true })
 }

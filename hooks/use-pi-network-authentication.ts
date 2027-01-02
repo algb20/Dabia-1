@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { authenticatePi } from '@/lib/dabia/auth-headers'
 
 interface PiUser { uid: string; username: string }
 
@@ -32,17 +33,7 @@ export function usePiNetworkAuthentication() {
         setLoading(false)
         return
       }
-      window.Pi!.init({ version: '2.0', sandbox: false })
-      const auth = await window.Pi!.authenticate(['username', 'payments'], async (payment) => {
-        // معالجة دفعة غير مكتملة
-        try {
-          await fetch('/api/dabia/payments', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'complete', paymentId: payment.identifier })
-          })
-        } catch {}
-      })
+      const auth = await authenticatePi()
       setIsAuthenticated(true)
       setPiUser(auth.user) // اسم المستخدم الحقيقي من Pi Network
       setError(null)

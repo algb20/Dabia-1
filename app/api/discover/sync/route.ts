@@ -11,9 +11,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 import { NextRequest, NextResponse } from "next/server"
 import { getAdminClient, serviceKeyFingerprint } from "@/lib/dabia/db/admin"
+import { adminId } from "@/lib/dabia/admins"
 import { fetchHotProducts, searchProducts, aliexpressConfigured, diagnoseSignature, type AliProduct } from "@/lib/discover/aliexpress"
-
-const ADMIN_EMAILS = new Set(["maskmal088@gmail.com"])
 
 async function authorize(req: NextRequest): Promise<boolean> {
   const cronSecret = process.env.CRON_SECRET
@@ -22,9 +21,7 @@ async function authorize(req: NextRequest): Promise<boolean> {
   if (cronSecret && token === cronSecret) return true
 
   const admin = getAdminClient()
-  if (!admin || !token) return false
-  const { data: { user } } = await admin.auth.getUser(token)
-  return Boolean(user?.email && ADMIN_EMAILS.has(user.email))
+  return !!admin && !!(await adminId(req, admin))
 }
 
 function slugify(s: string): string {

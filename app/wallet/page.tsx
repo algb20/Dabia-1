@@ -3,7 +3,7 @@ import { useTranslation as useDabiaTranslation } from "@/hooks/use-translation"
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
-import { getWalletBalance, getWalletTransactions, addWalletTransaction, requestWithdrawal, listWithdrawals, type DBWalletTransaction, type DBWithdrawal } from "@/lib/dabia/db"
+import { getWalletBalance, getWalletTransactions, requestWithdrawal, listWithdrawals, type DBWalletTransaction, type DBWithdrawal } from "@/lib/dabia/db"
 import { X, ArrowUpRight, ArrowDownLeft, RefreshCw, Loader2, Wallet, Eye, EyeOff, Banknote } from "lucide-react"
 import SignedOut from "@/components/signed-out"
 

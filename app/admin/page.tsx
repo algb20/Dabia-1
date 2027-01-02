@@ -4,12 +4,12 @@ import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
 import {
-  getPendingUsers, approveUser, rejectUser,
   meetsVerificationRequirements, VERIFICATION_REQUIREMENTS, getBusinessEmailSignal,
-  adminListReports, adminResolveReport, adminListWithdrawals, markWithdrawalPaid,
   type DBUser, type DBReport, type DBWithdrawal
 } from "@/lib/dabia/db"
 import SignedOut from "@/components/signed-out"
+import { useIsAdmin } from "@/hooks/use-plan"
+import { adminApi } from "@/lib/dabia/store-api"
 import {
   X, ShieldCheck, CheckCircle2, XCircle, Loader2, Building, Store, Factory, Handshake, Briefcase, Users, RefreshCw, CheckCheck, AlertCircle, Flag, Trash2, ShieldAlert } from "lucide-react"
 
@@ -17,6 +17,10 @@ const ROLE_ICON: Record<string, any> = {
   merchant: Store, company: Building, factory: Factory,
   agent: Handshake, service_provider: Briefcase, partner: Users,
 }
+
+type Brand = { user_id: number; brand_name: string; website: string; note: string | null }
+type Dispute = { id: number; order_id: number; reason: string; description: string | null; resolution_note: string | null; order: { product_name: string | null; total_price: number; escrow_status: string } | null }
+type Stuck = { pi_payment_id: string; kind: string; amount: number; user_id: number; failure: string }
 
 export default function AdminPage() {
   useDabiaTranslation() // يُفعِّل ترجمة هذه الصفحة الفرعية عند فتحها بأي لغة مختارة
@@ -29,43 +33,52 @@ export default function AdminPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [msg,      setMsg]      = useState("")
 
-  // Admin access is granted by role='admin' in the users table (set via Supabase dashboard).
-  // Falls back to the owner email so the first admin can bootstrap without a DB change.
-  const isAdmin = user && (user.role === "admin" || user.emall === "maskmal088@gmail.com")
-
+  // الخادم يقرّر من هو المشرف من رمز Pi، ويعيد التحقّق عند كل قرار.
+  const isAdmin = useIsAdmin(user?.id)
   const [reports, setReports] = useState<DBReport[]>([])
   const [payouts, setPayouts] = useState<DBWithdrawal[]>([])
+  const [brands, setBrands] = useState<Brand[]>([])
+  const [disputes, setDisputes] = useState<Dispute[]>([])
+  const [stuck, setStuck] = useState<Stuck[]>([])
+  const [error, setError] = useState("")
 
   const load = useCallback(async () => {
     setLoading(true)
-    const list = await getPendingUsers()
-    setPending(list)
-    if (user?.id) {
-      adminListReports(user.id).then(setReports).catch(() => {})
-      adminListWithdrawals(user.id).then(setPayouts).catch(() => {})
-    }
+    const r = await adminApi<{ pending: DBUser[]; reports: DBReport[]; withdrawals: DBWithdrawal[]; brands: Brand[]; disputes: Dispute[]; stuck: Stuck[] }>("overview")
+    if (r.ok) { setPending(r.pending); setReports(r.reports); setPayouts(r.withdrawals); setBrands(r.brands); setDisputes(r.disputes); setStuck(r.stuck) }
+    setError(r.ok ? "" : r.error)
     setLoading(false)
-  }, [user?.id])
+  }, [])
 
   useEffect(() => { if (isAdmin) load() }, [isAdmin, load])
 
-  const resolveReport = async (r: DBReport, status: "actioned" | "dismissed", del = false) => {
-    if (!user?.id || !r.id) return
-    await adminResolveReport(user.id, r.id, status, del)
-    setReports(prev => prev.filter(x => x.id !== r.id))
+  // لا يختفي شيء من القائمة قبل أن يؤكّد الخادم حفظ القرار.
+  const act = async (action: string, payload: object, done?: () => void): Promise<boolean> => {
+    setError("")
+    const r = await adminApi(action, payload)
+    if (r.ok) done?.(); else setError(r.error)
+    return r.ok
   }
-
-  const payWithdrawal = async (w: DBWithdrawal) => {
-    if (!user?.id || !w.id) return
-    const tx = window.prompt(`Enter the Pi A2U transaction ID after sending ${w.amount}π to ${w.pi_uid || "the seller"}:`)
-    if (tx === null) return
-    await markWithdrawalPaid(user.id, w.id, tx.trim() || "manual", "paid")
-    setPayouts(prev => prev.filter(x => x.id !== w.id))
+  const resolveReport = (r: DBReport, status: "actioned" | "dismissed", remove = false) => {
+    if (remove && !confirm("Remove this content?")) return
+    return act("reportResolve", { reportId: r.id, status, remove }, () => setReports(prev => prev.filter(x => x.id !== r.id)))
   }
-  const rejectWithdrawal = async (w: DBWithdrawal) => {
-    if (!user?.id || !w.id || !confirm("Reject and refund this withdrawal to the seller's balance?")) return
-    await markWithdrawalPaid(user.id, w.id, "", "rejected")
-    setPayouts(prev => prev.filter(x => x.id !== w.id))
+  const payWithdrawal = (w: DBWithdrawal) => {
+    const txid = window.prompt(`Enter the Pi A2U transaction ID after sending ${w.amount}π to ${w.pi_uid || "the seller"}:`)?.trim()
+    if (txid) return act("withdrawalClose", { requestId: w.id, status: "paid", txid }, () => setPayouts(prev => prev.filter(x => x.id !== w.id)))
+  }
+  const rejectWithdrawal = (w: DBWithdrawal) => {
+    if (!confirm("Reject and refund this withdrawal to the seller's balance?")) return
+    return act("withdrawalClose", { requestId: w.id, status: "rejected" }, () => setPayouts(prev => prev.filter(x => x.id !== w.id)))
+  }
+  const reviewBrand = (b: Brand, approve: boolean) => {
+    const note = approve ? "" : window.prompt("Reason for the applicant:")
+    if (note === null) return
+    return act("brandReview", { userId: b.user_id, approve, note }, () => setBrands(prev => prev.filter(x => x.user_id !== b.user_id)))
+  }
+  const settleDispute = (d: Dispute, outcome: "refund" | "release") => {
+    if (!confirm(outcome === "refund" ? "Return the payment to the buyer? This cannot be undone." : "Release the payment to the seller? This cannot be undone.")) return
+    return act("disputeSettle", { disputeId: d.id, outcome }, () => setDisputes(prev => prev.filter(x => x.id !== d.id)))
   }
 
   if (!user) return (
@@ -75,6 +88,7 @@ export default function AdminPage() {
       description="Restricted area. Sign in with an administrator account to continue."
     />
   )
+  if (isAdmin === undefined) return <div className="flex min-h-dvh items-center justify-center bg-background"><Loader2 className="h-6 w-6 animate-spin text-amber-400" /></div>
   if (!isAdmin) return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background gap-4 px-6 text-center">
       <ShieldCheck className="h-12 w-12 text-red-400" />
@@ -94,47 +108,30 @@ export default function AdminPage() {
 
   const handleApprove = async (id: string) => {
     setBusyId(id)
-    await approveUser(id)
-    setPending(prev => prev.filter(u => u.id !== id))
+    await act("userStatus", { userId: id, status: "active" }, () => setPending(prev => prev.filter(u => u.id !== id)))
     setBusyId(null)
   }
 
   const handleReject = async (id: string) => {
     if (!confirm("Reject and suspend this account?")) return
     setBusyId(id)
-    await rejectUser(id)
-    setPending(prev => prev.filter(u => u.id !== id))
+    await act("userStatus", { userId: id, status: "suspended" }, () => setPending(prev => prev.filter(u => u.id !== id)))
     setBusyId(null)
   }
 
-  // ─── قبول متعدد للمحدَّدين يدوياً ──────────────────────────────────────────
-  const handleBulkApprove = async () => {
-    if (selected.size === 0) return
+  const approveMany = async (ids: string[]) => {
     setBulkBusy(true)
-    for (const id of selected) {
-      await approveUser(id)
-    }
-    setPending(prev => prev.filter(u => !selected.has(u.id!)))
+    const done = new Set<string>()
+    for (const id of ids) if (await act("userStatus", { userId: id, status: "active" })) done.add(String(id))
+    setPending(prev => prev.filter(u => !done.has(String(u.id))))
     setSelected(new Set())
     setBulkBusy(false)
-    setMsg(`✓ Approved ${selected.size} account(s)`)
-    setTimeout(() => setMsg(""), 3000)
-  }
-
-  // ─── قبول تلقائي لكل من يستوفي شروط نوع حسابه فعلاً ──────────────────────
-  const handleAutoApproveAll = async () => {
-    setBulkBusy(true)
-    const eligible = pending.filter(meetsVerificationRequirements)
-    for (const u of eligible) {
-      if (u.id) await approveUser(u.id)
-    }
-    setPending(prev => prev.filter(u => !eligible.some(e => e.id === u.id)))
-    setBulkBusy(false)
-    setMsg(eligible.length > 0
-      ? `✓ Auto-approved ${eligible.length} account(s) that met requirements`
-      : "No accounts currently meet auto-approval requirements")
+    setMsg(`✓ Approved ${done.size} account(s)`)
     setTimeout(() => setMsg(""), 4000)
   }
+  const handleBulkApprove = () => approveMany([...selected])
+  // قبول كل من يستوفي شروط نوع حسابه فعلاً
+  const handleAutoApproveAll = () => approveMany(pending.filter(meetsVerificationRequirements).map(u => String(u.id)))
 
   const eligibleCount = pending.filter(meetsVerificationRequirements).length
 
@@ -155,6 +152,50 @@ export default function AdminPage() {
         {msg && (
           <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-3 py-2.5 text-[12px] text-emerald-400 flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 shrink-0" />{msg}
+          </div>
+        )}
+
+        {error && <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/10 px-3 py-2.5 text-[12px] text-red-400">{error}</p>}
+
+        {disputes.length > 0 && (
+          <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4 space-y-2.5">
+            <p className="text-[11px] font-bold text-amber-400 flex items-center gap-1.5"><AlertCircle className="h-3.5 w-3.5" />{`Open disputes (${disputes.length})`}</p>
+            {disputes.map(d => (
+              <div key={d.id} className="rounded-xl border border-border bg-card p-3 space-y-2">
+                <p className="text-[12px] font-bold">{d.order?.product_name ?? `#${d.order_id}`} · {d.order?.total_price}π</p>
+                <p className="text-[12px] text-muted-foreground">{d.reason}{d.description ? ` — ${d.description}` : ""}</p>
+                {d.resolution_note && <p className="text-[11px] text-muted-foreground">Seller: {d.resolution_note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => settleDispute(d, "refund")} className="btn-primary min-h-9 rounded-lg px-3 text-[11px] font-bold text-black">Refund the buyer</button>
+                  <button onClick={() => settleDispute(d, "release")} className="min-h-9 rounded-lg border border-border px-3 text-[11px] font-bold">Pay the seller</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {brands.length > 0 && (
+          <div className="rounded-2xl border border-blue-400/20 bg-blue-400/5 p-4 space-y-2.5">
+            <p className="text-[11px] font-bold text-blue-400 flex items-center gap-1.5"><Building className="h-3.5 w-3.5" />{`Brand applications (${brands.length})`}</p>
+            {brands.map(b => (
+              <div key={b.user_id} className="rounded-xl border border-border bg-card p-3 space-y-2">
+                <p className="text-[13px] font-bold">{b.brand_name}</p>
+                <p className="text-[11px] text-muted-foreground break-all" dir="ltr">{b.website}</p>
+                {b.note && <p className="text-[12px] text-muted-foreground">{b.note}</p>}
+                <div className="flex gap-2">
+                  <button onClick={() => reviewBrand(b, true)} className="btn-primary min-h-9 rounded-lg px-3 text-[11px] font-bold text-black">Approve</button>
+                  <button onClick={() => reviewBrand(b, false)} className="min-h-9 rounded-lg border border-border px-3 text-[11px] font-bold text-muted-foreground">Reject</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {stuck.length > 0 && (
+          <div className="rounded-2xl border border-red-400/20 bg-red-400/5 p-4 space-y-2">
+            <p className="text-[11px] font-bold text-red-400">{`Paid but not delivered yet (${stuck.length})`}</p>
+            <p className="text-[11px] text-muted-foreground">Dabia tries these again every day.</p>
+            {stuck.map(x => <p key={x.pi_payment_id} className="text-[11px] font-mono break-all">{x.kind} · {x.amount}π · user {x.user_id} · {x.failure} · {x.pi_payment_id}</p>)}
           </div>
         )}
 

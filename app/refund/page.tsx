@@ -22,6 +22,8 @@ const SECTIONS: [string, string][] = [
    "Payments are processed by Pi Network. Fraudulent claims, abuse of refunds, or attempts to obtain goods without paying may lead to account suspension and reporting."],
   ["9. Contact",
    "Order or refund help: support@dabia.app"],
+  ["10. Interrupted Payments & Plans",
+   "If a payment is cut off, Dabia checks it with Pi Network the next time you sign in and once a day. If Pi took the payment, your order or plan is completed from what you chose. If Pi did not take it, the payment is closed and nothing is charged. Profile → Payments shows every payment and lets you check one yourself. A plan that was activated is not refunded for the days already used, except where the law requires it. If you paid with a coupon or an accepted offer, a refund returns the amount you actually paid."],
 ]
 
 export default function RefundPolicyPage() {

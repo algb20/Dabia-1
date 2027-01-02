@@ -176,6 +176,22 @@ const engine = {
     this.suppress = false
   },
 
+  // النصّ الإرشادي داخل الحقول: من القاموس فقط، وأصله محفوظ على الحقل نفسه.
+  fields(root: Node) {
+    if (!(root instanceof Element)) return
+    const list = root.matches('[placeholder]') ? [root] : []
+    for (const el of [...list, ...root.querySelectorAll('[placeholder]')]) {
+      const now = el.getAttribute('placeholder') || '', saved = el.getAttribute('data-ph') || ''
+      // غيّر React النصّ بعد ترجمته ← هو الأصل الجديد.
+      const original = saved && (now === el.getAttribute('data-ph-shown') || now === saved) ? saved : now
+      const shown = known(original, this.lang) ?? original
+      if (shown === now && !saved) continue
+      el.setAttribute('data-ph', original)
+      el.setAttribute('data-ph-shown', shown)
+      if (shown !== now) el.setAttribute('placeholder', shown)
+    }
+  },
+
   // يترجم مجموعة عقد (كاش أولاً، ثم الشبكة على دفعات) ويطبّقها فوراً
   async translateNodes(nodes: Text[]) {
     const lang = this.lang
@@ -263,9 +279,10 @@ const engine = {
             if (txt && /[a-zA-Z]/.test(txt)) this.pending.add(node as Text)
           } else if (node.nodeType === Node.ELEMENT_NODE) {
             this.collect(node).forEach(n => this.pending.add(n))
+            this.fields(node)
           }
         })
-      }
+      } else if (r.type === 'attributes' && r.target.isConnected) this.fields(r.target)
     }
     if (this.pending.size) this.scheduleFlush()
   },
@@ -283,6 +300,7 @@ const engine = {
     })
     this.write(pairs)
     this.originals.clear()
+    this.fields(document.body)
     this.applyDirection('en')
   },
 
@@ -306,6 +324,7 @@ const engine = {
     }
     this.loadCache(newLang)
     this.applyDirection(newLang)
+    this.fields(document.body)
     await this.translateNodes(this.collect(document.body))
   },
 
@@ -332,13 +351,13 @@ const engine = {
     this.notify()
 
     this.observer = new MutationObserver(rs => this.onMutations(rs))
-    this.observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+    this.observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributeFilter: ['placeholder'] })
 
     if (saved !== 'en') {
       this.loadCache(saved)
       this.applyDirection(saved)
       // مهلة قصيرة حتى يكتمل أول رسم للصفحة ثم ترجمة شاملة
-      setTimeout(() => this.translateNodes(this.collect(document.body)), 400)
+      setTimeout(() => { this.fields(document.body); this.translateNodes(this.collect(document.body)) }, 400)
     }
   },
 }

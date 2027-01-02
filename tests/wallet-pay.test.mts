@@ -12,7 +12,7 @@ let db: Record<string, Row[]>, paid: { to: string; amount: string; memo: string;
 let net = "Pi Network", passphrase = "Pi Network", from = W.publicKey(), submit: "ok" | "cut" | "lost" | "refuse" = "ok", completeOk = true, lookup = true, saveOk = true, amountBack: number | null = null
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 function reset(payouts: Row[], orders?: Row[]) {
-  db = { seller_payouts: payouts.map((p, i) => ({ id: i + 1, order_id: i + 10, seller_user_id: 1, payee_user_id: null, amount: 5, attempts: 0, status: "pending", pi_payment_id: null, pi_tx_id: null, created_at: ago(99), updated_at: ago(60), ...p })), orders: orders ?? payouts.map((_, i) => ({ id: i + 10, escrow_status: "released", pi_payment_id: "in" + i })), users: [1, 2, 3].map(i => ({ id: i, pi_uid: "u" + i })), order_disputes: [], notifications: [] }
+  db = { seller_payouts: payouts.map((p, i) => ({ id: i + 1, order_id: i + 10, seller_user_id: 1, payee_user_id: null, amount: 5, attempts: 0, status: "pending", pi_payment_id: null, pi_tx_id: null, created_at: ago(99), updated_at: ago(60), ...p })), orders: orders ?? payouts.map((_, i) => ({ id: i + 10, escrow_status: "released", pi_payment_id: "in" + i })), payment_intents: [], subscriptions: [], users: [1, 2, 3].map(i => ({ id: i, pi_uid: "u" + i })), order_disputes: [], notifications: [] }
   paid = []; chain = new Map(); open = []; calls = []; net = passphrase = "Pi Network"; from = W.publicKey(); submit = "ok"; completeOk = lookup = saveOk = true; amountBack = null
 }
 // ما يكفي من PostgREST لهذا المسار. مرشّح غير معروف = خطأ، لا تجاهل.

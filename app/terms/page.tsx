@@ -33,6 +33,8 @@ const SECTIONS: [string, string][] = [
    "Questions about these Terms: support@dabia.app"],
   ["14. Selling Rules",
    SELLER_RULES.join(" ") + " Sellers must be 18 or older, with a verified Pi account and a Pi Wallet. Listings that break these rules may be removed and the store closed."],
+  ["15. Plans, Offers & Coupons",
+   "Premium Seller and Official Brand are paid once for the period you choose and do not renew by themselves. A plan starts when Pi Network confirms the payment. Renewing early adds to the time left. A plan adds a badge, a higher place in the smart feed and the tools listed on the plans page; it does not guarantee sales. The Official Brand badge needs an approved application and may be removed if the information was false. An accepted offer holds the price for 48 hours and is not an order until it is paid. Coupons are issued and funded by the seller who created them."],
 ]
 
 export default function TermsPage() {

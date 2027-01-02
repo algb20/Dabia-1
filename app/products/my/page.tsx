@@ -86,6 +86,12 @@ export default function MyProductsPage() {
           </div>
         )}
 
+        <div className="grid grid-cols-3 gap-2">
+          {[["/store", "Store tools"], ["/offers", "Offers"], ["/payments", "Payments"]].map(([href, label]) => (
+            <Link key={href} href={href} className="flex min-h-11 items-center justify-center rounded-xl border border-border text-[12px] font-bold active:scale-95">{label}</Link>
+          ))}
+        </div>
+
         {loading ? Array.from({length:3}).map((_,i) => <div key={i} className="h-20 rounded-2xl bg-secondary/40 animate-pulse" />) :
          products.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-64 gap-4 text-center">

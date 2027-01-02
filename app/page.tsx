@@ -3,17 +3,25 @@
 import { useState, useLayoutEffect, useCallback, useMemo, memo, useEffect, useRef } from "react"
 import { createPortal } from "react-dom"
 import Link from "next/link"
-import useSWR, { mutate } from "swr"
+import useSWR from "swr"
 import useSWRInfinite from "swr/infinite"
 import { isDemoListing, mergePages } from "@/lib/dabia/catalogue"
 import { gallery } from "@/lib/dabia/media"
 import ProductGallery from "@/components/product-gallery"
 import { useUserAuth, requestBrowserGeo, geoAlreadyAsked } from "@/hooks/use-user-auth"
-import { setPiAccessToken } from "@/lib/dabia/auth-headers"
+import { buildAuthHeaders } from "@/lib/dabia/auth-headers"
+import { useCloseOnBack } from "@/hooks/use-close-on-back"
+import { usePlan, useIsAdmin } from "@/hooks/use-plan"
+import { storeApi } from "@/lib/dabia/store-api"
+import { PLANS } from "@/lib/dabia/plans"
+import { CheckoutSheet } from "@/components/checkout-sheet"
+import { OfferSheet, useProductDeal } from "@/components/offer-sheet"
+import { BrandApplication, Plans } from "@/components/plans"
+import { remember, recent, forgetRecent, type RecentItem } from "@/lib/dabia/recent"
 import { getCountryFlag, COUNTRIES } from "@/lib/countries"
 import { usePiNetworkAuthentication } from "@/hooks/use-pi-network-authentication"
 import { useTranslation, LANGUAGES } from "@/hooks/use-translation"
-import { supabase, getProducts, getProductsPage, createOrder, getOrdersByBuyer, addWalletTransaction, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
+import { supabase, getProducts, getProductsPage, getOrdersByBuyer, getWalletBalance, getRealNotifications, toggleLike, getLikeCount, isLikedByUser, recordShare, getShareCount, addComment, getComments, updateComment, deleteComment, sharePostFromProduct, createTextPost, createPoll, votePoll, getFeedPosts, getSocialFeed, getPostsByUser, togglePinPost, deletePost, updatePost, hasReposted, undoRepost, followUser, unfollowUser, getFollowingSet, getFollowing, setFollowNotify, isFollowing, getFollowCounts, searchAccounts, getGroups, getDMUnreadCount, openDMThread, getSellerTrust, getNotificationsUnread, markNotificationsRead, reportContent, recordProductView, processMentions, createAuction, getLiveAuctions, getAuctionById, placeBid, getAuctionBids, subscribeToAuction, endAuction, createGroupDeal, getOpenGroupDeals, joinGroupDeal, createAnnouncement, getRealPlatformStats, getProductById, toggleSaveProduct, isProductSaved, getSavedProducts, toggleSavePost, isPostSaved, getSavedPosts, repostPost, addOrUpdateReview, getProductReviews, getTrendScores, getTrendingProducts, getActiveDeals, getRecommendations, getProductsByCountry, createStream, startStream, getLiveStreams, getUpcomingStreams, setHideLocation, togglePostLike, getPostLikeCount, isPostLikedByUser, recordPostShare, getPostShareCount, getPostCommentCount, type DBLiveStream, type DBProduct, type RealNotif, type DBComment, type DBUser, type DBPost, type DBPoll, type DBAuction, type DBGroupDeal, type RealPlatformStats, type DBReview, type DBOrder } from "@/lib/dabia/db"
 import { Progress } from "@/components/ui/progress"
 import { rankByImageSimilarity } from "@/lib/image-search"
 import { LiveStreamRoom } from "@/components/live-stream"
@@ -66,18 +74,16 @@ type Tab         = "home" | "discover" | "space" | "business" | "profile" | "soc
 type SortKey     = "smart" | "price" | "rating" | "distance"
 type AccountType = "standard" | "premium" | "official"
 type AuctionStatus = "live" | "ended" | "scheduled"
-type SubTier     = "free" | "pro" | "enterprise"
 type NotifType   = "price_drop" | "new_arrival" | "trending" | "order" | "auction" | "group_invite"
 
 interface Review       { id: number; author: string; rating: number; body: string; purchaseTxId: string; verified: boolean; timestamp: string }
-interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; inStock: boolean; deliveryDays: number; isOfficial: boolean; verified: boolean; rating: number | null; soldCount: number }
+interface MerchantOffer { merchantName: string; accountType: AccountType; price: number; currency: "π"; stock: number | null; isOfficial: boolean; verified: boolean; rating: number | null }
 interface TrustIndex   { total: number; breakdown: { sales: number; reviews: number; reliability: number; activity: number }; verifiedSalesCount: number }
 // null حتى يصل السجلّ الحقيقي من القاعدة — لا رقم مُقدَّر
-interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; images?: string[]; videoUrl?: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; blockchainId: string; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; sellerTrust: number; sold: number; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[] }
+interface Product      { id: number; name: string; price: number; originalPrice?: number; dealEndsAt?: string; dealLabel?: string; currency: "π"; image: string; images?: string[]; videoUrl?: string; rating: number; reviewCount: number; reviews: Review[]; trend: "hot" | "up" | "new" | "stable"; distance: string; verified: boolean; reviewProof: { rating: number; count: number } | null; trustIndex: TrustIndex | null; category: string; seller: string; sellerUserId?: string; sellerCountry?: string; liked: boolean; saved: boolean; badge?: "bestseller" | "premium" | "exclusive" | "rising"; isSponsored: boolean; location: { city: string }; viewCount: number; sellerAccountType?: AccountType; merchantOffers?: MerchantOffer[]; stock: number | null }
 interface Auction      { id: string; productName: string; image: string; currentBid: number; minIncrement: number; currency: "π"; endsAt: string; status: AuctionStatus; bidCount: number; seller: string; blockchainId: string; verified: boolean }
 interface GroupShop    { id: string; productId: number; productName: string; image: string; originalPrice: number; groupPrice: number; currency: "π"; membersJoined: number; membersNeeded: number; endsAt: string; shareCode: string; status: "open" | "full" | "completed"; createdBy: string }
 interface Notif        { id: number; type: NotifType; title: string; body: string; time: string; read: boolean }
-interface Subscription { userId: string; tier: SubTier; expiresAt: string; features: string[]; paidInPi: number }
 interface TransparencyStats { confirmedTx: number; volumePi: number; activeUsers: number; verifiedProducts: number; fraudCaught: number; serverUptimePct: number; blockHeight: number }
 
 // ── ما يستحقّ أن يُسمّى ثقة ─────────────────────────────────────────────────
@@ -135,7 +141,6 @@ function dbProductToProduct(p: DBProduct): Product {
     // signal here is the account tier, which is assigned rather than
     // claimed, so the badge now follows that and most listings carry none.
     verified: p.seller_account_type === "official",
-    blockchainId: idStr ? `PI-${idStr.slice(0, 8).toUpperCase()}` : "PI-PENDING",
     reviewProof: reviewEvidence(p),
     // The breakdown this replaces was theatre: "sales" counted reviews
     // rather than sales, "reliability" was read off the account tier, and
@@ -148,8 +153,7 @@ function dbProductToProduct(p: DBProduct): Product {
     sellerUserId: p.seller_user_id ? String(p.seller_user_id) : undefined,
     sellerCountry: p.seller_country || undefined,
     sellerAccountType: (p.seller_account_type as AccountType) || "standard",
-    sellerTrust: 80,
-    sold: p.review_count ?? 0,
+    stock: p.stock ?? null,
     liked: false,
     saved: false,
     isSponsored: false,
@@ -164,79 +168,6 @@ function greeting() {
   if (h < 12) return "Good morning"
   if (h < 17) return "Good afternoon"
   return "Good evening"
-}
-
-// ─── زر الرجوع داخل التطبيق ──────────────────────────────────────────────────
-// المشكلة الجذرية: صفحات المنتج والنوافذ تُفتح كحالة React فقط بدون إدخال في
-// سجل المتصفح، فكان زر الرجوع (في الهاتف/المتصفح) يُخرج المستخدم من التطبيق
-// كله. الحل — نمط التطبيقات العالمية: كل طبقة مفتوحة تسجّل إدخالاً في history،
-// وزر الرجوع يغلق الطبقة العليا فقط. مستمع popstate واحد على مستوى الوحدة +
-// مكدس إغلاقات، فلا تتضارب الطبقات المتداخلة (منتج ← مشاركة ← ...).
-type OverlayEntry = { id: number; close: () => void }
-const overlayStack: OverlayEntry[] = []
-let overlaySeq = 0
-let suppressNextPop = false
-let overlayListenerInstalled = false
-function ensureOverlayListener() {
-  if (overlayListenerInstalled || typeof window === "undefined") return
-  overlayListenerInstalled = true
-  window.addEventListener("popstate", () => {
-    if (suppressNextPop) { suppressNextPop = false; return }
-    const top = overlayStack.pop()
-    if (top) top.close()
-  })
-}
-// Mirror "is any sheet open?" onto the document so plain CSS can react to it.
-// Driven off overlayStack rather than a boolean because sheets nest — opening
-// checkout over a product page must not clear the flag when checkout closes.
-//
-// This exists because z-index alone did not hold: the Discover button is a
-// root-level fixed element and the product sheet is another, and the button
-// kept winning the hit test over the bottom of the sheet — covering the left
-// third of "Buy Now with Pi". Rather than keep bidding z-indexes up against
-// each other, the button is simply not shown while a sheet is open, which is
-// also the right behaviour: an off-platform price-comparison link has no
-// business sitting on top of a checkout.
-function syncOverlayFlag() {
-  if (typeof document === "undefined") return
-  const root = document.documentElement
-  if (overlayStack.length > 0) root.dataset.overlay = "1"
-  else delete root.dataset.overlay
-}
-
-function useCloseOnBack(onClose: () => void) {
-  const ref = useRef(onClose)
-  ref.current = onClose
-  useEffect(() => {
-    ensureOverlayListener()
-    const entry: OverlayEntry = { id: ++overlaySeq, close: () => ref.current() }
-    overlayStack.push(entry)
-    syncOverlayFlag()
-    window.history.pushState({ dabiaOverlay: entry.id }, "")
-    // The path this overlay was opened on. An overlay can unmount for two very
-    // different reasons and the cleanup has to tell them apart.
-    const openedAt = window.location.pathname
-    return () => {
-      const idx = overlayStack.indexOf(entry)
-      if (idx !== -1) {
-        overlayStack.splice(idx, 1)
-        // أُغلقت الطبقة برمجياً (زر X مثلاً) — نستهلك إدخال history الخاص بها
-        // بصمت حتى لا يحتاج المستخدم ضغطة رجوع إضافية لاحقاً.
-        //
-        // But only when we are still on the path the overlay opened on. If the
-        // path changed, this unmount was caused by the user following a link
-        // out of the sheet, and history.back() would undo that navigation and
-        // drop them right back where they started. That is what happened to
-        // every link inside a product sheet: the route changed, the sheet
-        // unmounted, and the cleanup immediately cancelled the route change.
-        if (window.location.pathname === openedAt) {
-          suppressNextPop = true
-          window.history.back()
-        }
-      }
-      syncOverlayFlag()
-    }
-  }, [])
 }
 
 // ─── Fetcher & SWR hooks ──────────────────────────────────────────────────────
@@ -332,14 +263,6 @@ function useAlerts(userId?: string) {
       return { notifications }
     },
     { refreshInterval: 60000, revalidateOnFocus: false }
-  )
-}
-// A null SWR key means "do not fetch". Without the guard a signed-out visitor
-// requested `?userId=` on every render and the route answered 400 every time.
-function useSubscription(userId: string) {
-  return useSWR<{ subscription: Subscription | null }>(
-    userId ? `/api/dabia/subscriptions?userId=${encodeURIComponent(userId)}` : null,
-    fetcher,
   )
 }
 function useRealStats() {
@@ -481,6 +404,9 @@ function PausedFeature({ icon: Icon, title, body }: { icon: LucideIcon; title: s
   )
 }
 
+// null = البائع لا يتتبّع المخزون، فلا يُقال عنه رقم.
+const stockLabel = (n: number | null) => n == null ? "In stock" : n <= 0 ? "Out of stock" : n <= 5 ? `Only ${n} left` : `${n} in stock`
+
 function timeLeft(iso: string) {
   const ms = new Date(iso).getTime() - Date.now()
   if (ms <= 0) return "Ended"
@@ -497,7 +423,7 @@ function timeLeft(iso: string) {
 // ولم تُبنَ بعد — راجع HANDOFF_SUMMARY.
 function getMerchantOffers(p: Product): MerchantOffer[] {
   return [
-    { merchantName: p.seller, accountType: (p.sellerAccountType ?? "standard") as AccountType, price: p.price, currency: "π", inStock: true, deliveryDays: 3, isOfficial: p.sellerAccountType === "official", verified: p.verified, rating: null, soldCount: p.sold },
+    { merchantName: p.seller, accountType: (p.sellerAccountType ?? "standard") as AccountType, price: p.price, currency: "π", stock: p.stock, isOfficial: p.sellerAccountType === "official", verified: p.verified, rating: null },
   ]
 }
 
@@ -789,9 +715,7 @@ const PriceGateway = memo(function PriceGateway({ product: p, selectedOffer, onS
                         merchant in the catalogue read "4 stars", measured
                         from nothing. Omitted until there is a real one. */}
                     {offer.rating !== null && <><span>{offer.rating} stars</span><span>·</span></>}
-                    <span>{`${offer.deliveryDays}-day delivery`}</span>
-                    <span>·</span>
-                    <span>{fmtNum(offer.soldCount)} sold</span>
+                    <span>{stockLabel(offer.stock)}</span>
                   </div>
                 </div>
                 <div className="shrink-0 text-right">
@@ -888,8 +812,6 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
   const [selectedOffer, setSelectedOffer] = useState<MerchantOffer | null>(null)
   const media = useMemo(() => gallery(p.image, p.images, p.videoUrl), [p.image, p.images, p.videoUrl])
   const [done, setDone]               = useState(false)
-  const [paying, setPaying]           = useState(false)
-  const [paymentError, setPaymentError] = useState("")
   const { user: buyerUser } = useUserAuth()
   const [showShareModal, setShowShareModal] = useState(false)
   // درجة ثقة البائع الحقيقية (من تقييمات/طلبات/نزاعات فعلية)
@@ -950,185 +872,19 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
   const [showCheckout, setShowCheckout] = useState(false)
   const [placedOrder, setPlacedOrder]   = useState<DBOrder | null>(null)
 
-  // ─── دفع حقيقي عبر Pi Network — لا محاكاة. يستقبل بيانات الطلب من Checkout ──
-  const handleBuyWithPi = useCallback(async (co: CheckoutData) => {
-    if (!buyerUser) { setPaymentError("Please sign in to buy"); return }
-    setPaying(true); setPaymentError("")
-    const total = +(activeOffer.price * co.quantity).toFixed(4)
-
-    // ── بعد اكتمال الدفع: إنشاء الطلب ────────────────────────────────────
-    // The server re-derives the price, the seller and the product from its own
-    // tables and verifies the payment against Pi, so the fields below that
-    // describe the purchase are hints for optimistic rendering, not inputs it
-    // trusts. pi_payment_id is the one that matters: without it the server
-    // refuses to create the order at all.
-    const finalize = async (piPaymentId: string, piTxId?: string) => {
-      // Pi already has the money by the time this runs, so a transient failure
-      // here is the difference between a buyer with an order and a buyer with
-      // a reference number. Most of what fails here fails once — a dropped
-      // request, a cold lambda, a rate gate that clears in a second — so it is
-      // worth two more tries before telling them it did not work.
-      //
-      // Retrying is safe because the orders route rejects a duplicate
-      // pi_payment_id (unique index, handled as 23505), so a retry after a
-      // response that was lost in transit cannot create a second order.
-      const attempt = async <T,>(fn: () => Promise<T>): Promise<T> => {
-        let last: unknown
-        for (let i = 0; i < 3; i++) {
-          try { return await fn() } catch (err) {
-            last = err
-            // "already been used for another order" is the server refusing a
-            // duplicate pi_payment_id — which on a retry means the previous
-            // attempt actually succeeded and only its response was lost.
-            // Retrying that is pointless and showing it as an error would tell
-            // the buyer their order failed when it exists. Stop and let the
-            // caller recover it.
-            if (i > 0 && /already been used/i.test(String((err as Error)?.message ?? ""))) break
-            if (i < 2) await new Promise(r => setTimeout(r, 900 * (i + 1)))
-          }
-        }
-        throw last
-      }
-      try {
-        const order = await attempt(() => createOrder({
-          user_id:        buyerUser.id!,
-          product_id:     String(p.id),
-          product_name:   p.name,
-          product_image:  p.image,
-          seller_user_id: p.sellerUserId,
-          seller_name:    p.seller,
-          quantity:       co.quantity,
-          unit_price:     activeOffer.price,
-          total_price:    total,
-          recipient_name:  co.recipient_name,
-          recipient_phone: co.recipient_phone,
-          ship_country:    co.ship_country,
-          ship_city:       co.ship_city,
-          ship_address:    co.ship_address,
-          ship_postal:     co.ship_postal,
-          shipping_address: `${co.recipient_name}, ${co.ship_address}, ${co.ship_city}, ${co.ship_country}${co.ship_postal ? " " + co.ship_postal : ""} — ${co.recipient_phone}`,
-          pi_payment_id:  piPaymentId,
-          pi_tx_id:       piTxId,
-        }))
-        if (!order) throw new Error("The order was not created")
-
-        await addWalletTransaction({
-          user_id:     buyerUser.id!,
-          type:        "payment",
-          amount:       total,
-          description: `Purchase: ${p.name}${co.quantity > 1 ? ` ×${co.quantity}` : ""}`,
-          pi_tx_id:    piTxId,
-          status:      "completed",
-        }).catch(() => {})   // a missing ledger line is cosmetic; the order is not
-
-        setPlacedOrder(order)
-        setShowCheckout(false)
-        setDone(true)
-      } catch (e) {
-        // A duplicate means the order is already there from an attempt whose
-        // response we lost. Find it and show the success screen it earned,
-        // rather than an error for something that worked.
-        if (/already been used/i.test(String((e as Error)?.message ?? ""))) {
-          try {
-            const mine = await getOrdersByBuyer(String(buyerUser.id))
-            const found = mine.find(o => o.pi_payment_id === piPaymentId)
-            if (found) {
-              setPlacedOrder(found)
-              setShowCheckout(false)
-              setDone(true)
-              setPaying(false)
-              return
-            }
-          } catch { /* سقط إلى الرسالة أدناه */ }
-        }
-
-        // This used to swallow the error and show the success screen anyway.
-        // The buyer had paid, had no order, and had been told it worked —
-        // the worst of the three possible outcomes. Show what happened and
-        // give them the payment reference to quote.
-        setPaymentError(
-          `Your Pi payment went through, but the order could not be recorded. ` +
-          `Nothing is lost — quote this reference to support: ${piPaymentId}. ` +
-          (e instanceof Error ? e.message : ""),
-        )
-      } finally {
-        setPaying(false)
-      }
-    }
-
-    const hasPi = typeof window !== "undefined" && !!window.Pi
-    if (!hasPi) {
-      setPaymentError("Pi payment requires Pi Browser. Open this app inside Pi Browser to pay.")
-      setPaying(false)
-      return
-    }
-
-    // Pre-authenticate with Pi to get an access token for Pi-only users
-    let piAccessToken: string | null = null
-    try {
-      const piAuth = await window.Pi!.authenticate(["payments", "username"], () => {})
-      piAccessToken = piAuth?.accessToken ?? null
-      // مشاركة الرمز مع مساعد مصادقة الطلبات حتى لا يتكرر استدعاء Pi عند إنشاء الطلب
-      try { setPiAccessToken(piAccessToken) } catch {}
-    } catch {}
-
-    const buildPayHeaders = async (): Promise<Record<string, string>> => {
-      const headers: Record<string, string> = { "Content-Type": "application/json" }
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`
-      else if (piAccessToken) headers["X-Pi-Token"] = piAccessToken
-      return headers
-    }
-
-    try {
-      window.Pi!.createPayment(
-        {
-          amount: total,
-          memo: `Dabia purchase: ${p.name}`,
-          metadata: { productId: p.id, productName: p.name, buyerId: buyerUser.id, quantity: co.quantity },
-        },
-        {
-          onReadyForServerApproval: async (paymentId: string) => {
-            try {
-              await fetch("/api/dabia/payments", {
-                method: "POST",
-                headers: await buildPayHeaders(),
-                body: JSON.stringify({ action: "approve", paymentId }),
-              })
-            } catch {}
-          },
-          onReadyForServerCompletion: async (paymentId: string, txid: string) => {
-            // The order is only created once Pi agrees the payment is complete.
-            // This used to run finalize() whatever happened here, including
-            // after a completion the server refused.
-            try {
-              const res = await fetch("/api/dabia/payments", {
-                method: "POST",
-                headers: await buildPayHeaders(),
-                body: JSON.stringify({ action: "complete", paymentId, txid }),
-              })
-              const out = await res.json().catch(() => null)
-              if (!res.ok || out?.ok === false) {
-                setPaying(false)
-                setPaymentError(out?.error || "Pi could not confirm this payment. You have not been charged for an order.")
-                return
-              }
-            } catch {
-              setPaying(false)
-              setPaymentError("Lost connection while confirming the payment. Check your orders before paying again.")
-              return
-            }
-            await finalize(paymentId, txid)
-          },
-          onCancel: () => { setPaying(false); setPaymentError("Payment cancelled") },
-          onError:  (err: any) => { setPaying(false); setPaymentError(err?.message || "Payment failed") },
-        }
-      )
-    } catch (e) {
-      setPaying(false)
-      setPaymentError(e instanceof Error ? e.message : "Payment failed")
-    }
-  }, [buyerUser, activeOffer, p])
+  // ── عرض المشتري الجاري وحالة المتجر ──
+  const demo = isDemoListing(p.sellerUserId, p.seller)
+  const mine = !!buyerUser && !!p.sellerUserId && String(p.sellerUserId) === String(buyerUser.id)
+  const deal = useProductDeal(p.id, demo ? undefined : p.sellerUserId, !!buyerUser && !mine)
+  const [showOffer, setShowOffer] = useState(false)
+  const [offerNote, setOfferNote] = useState("")
+  const accepted = deal.offer?.status === "accepted" ? deal.offer : null
+  const soldOut = p.stock != null && p.stock <= 0
+  const acceptCounter = async () => {
+    const r = await storeApi("offerAnswer", { offerId: deal.offer!.id, answer: "accept" })
+    setOfferNote(r.ok ? "" : r.error); deal.refresh()
+  }
+  useEffect(() => { remember({ id: p.id, name: p.name, price: p.price, image: p.image }) }, [p.id, p.name, p.price, p.image])
 
   // Card checkout was removed, not hidden. Pi's Mainnet Listing Requirements
   // state that "All transactions must be conducted in Pi, with no support for
@@ -1240,7 +996,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
               </span>
             )}
             <span className="flex items-center gap-1 rounded-full border border-border bg-secondary/50 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
-              <ShoppingCart className="h-3 w-3" />{fmtNum(p.sold)} sold
+              <Package className="h-3 w-3" /><span>{stockLabel(p.stock)}</span>
             </span>
             <span className="flex items-center gap-1 rounded-full border border-border bg-secondary/50 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground capitalize">
               <Tag className="h-3 w-3" />{p.category}
@@ -1344,13 +1100,12 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                   { label: "Category",       value: categoryLabel(p.category) },
                   { label: "Trend",          value: p.trend === "hot" ? "🔥 Hot right now" : p.trend === "up" ? "📈 Rising" : p.trend === "new" ? "🆕 New arrival" : "Stable" },
                   { label: "Rating",         value: p.reviewCount > 0 ? `${p.rating} / 5 (${p.reviewCount})` : "No reviews yet" },
-                  { label: "Units Sold",     value: fmtNum(p.sold) },
+                  { label: "Availability",   value: stockLabel(p.stock) },
                   p.viewCount > 0 ? { label: "Total Views", value: fmtNum(p.viewCount) } : null,
                   p.sellerCountry ? { label: "Seller Country", value: `${getCountryFlag(p.sellerCountry)} ${p.sellerCountry}` } : null,
-                  p.location?.city ? { label: "Origin",    value: p.location.city } : null,
                   p.originalPrice ? { label: "Was",        value: fmtPi(p.originalPrice) } : null,
-                  { label: "Verified",       value: p.verified ? "✓ Yes" : "Pending" },
-                  { label: "Blockchain ID",  value: p.blockchainId ? p.blockchainId.slice(0, 14) + "…" : "—" },
+                  { label: "Seller account", value: p.sellerAccountType === "official" ? "Official Brand" : p.sellerAccountType === "premium" ? "Premium Seller" : "Standard" },
+                  { label: "Listing number", value: `#${p.id}` },
                 ] as ({ label: string; value: string } | null)[]).filter(Boolean).map((row, i, arr) => row && (
                   <div key={row.label} className={`flex items-center justify-between px-4 py-2.5 ${i < arr.length - 1 ? "border-b border-border" : ""}`}>
                     <span className="text-[12px] text-muted-foreground">{row.label}</span>
@@ -1365,7 +1120,7 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
                 <div>
                   <p className="text-[11px] font-bold text-emerald-400">Escrow Protection</p>
                   <p className="text-[10px] text-muted-foreground mt-0.5 leading-relaxed">
-                    Your Pi is held securely in escrow and only released to the seller after you confirm receipt. Dispute? Get a full refund.
+                    Your Pi is held securely in escrow and released to the seller after you confirm receipt. If you open a dispute it stays held until the dispute is settled.
                   </p>
                 </div>
               </div>
@@ -1472,17 +1227,13 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
 
       {/* CTA */}
       <div className="border-t border-border bg-background/95 backdrop-blur-sm px-4 pt-3 pb-safe shrink-0 space-y-2">
-        {paymentError && (
-          <div className="flex items-center gap-2 rounded-xl border border-red-400/20 bg-red-400/10 px-3 py-2 text-[11px] text-red-400">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" /><span>{paymentError}</span>
-          </div>
-        )}
+        {offerNote && <p role="status" className="rounded-xl border border-border bg-secondary/50 px-3 py-2 text-[12px]">{offerNote}</p>}
         {done ? (
           <div className="rounded-2xl bg-emerald-500/15 border border-emerald-400/30 py-3.5 flex items-center justify-center gap-2">
             <CheckCheck className="h-5 w-5 text-emerald-400" />
             <p className="text-sm font-bold text-emerald-400">Order Confirmed!</p>
           </div>
-        ) : isDemoListing(p.sellerUserId, p.seller) ? (
+        ) : demo ? (
           // الخادم يرفض الموافقة على دفع هذه المنتجات أيضاً (api/dabia/payments).
           <div role="note" className="flex items-center gap-3 rounded-2xl border border-border bg-secondary/40 px-4 py-3">
             <Info className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
@@ -1498,47 +1249,57 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
               <span className="text-muted-foreground flex items-center gap-1"><ShieldCheck className="h-3 w-3 text-emerald-400" />Protected by escrow</span>
               <span className="font-black text-amber-400 text-[14px]">{fmtPi(activeOffer.price)}</span>
             </div>
-            {buyerUser && p.sellerUserId && String(p.sellerUserId) !== String(buyerUser.id) ? (
+            {deal.offer && !accepted && !deal.pausedUntil && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-secondary/40 px-3 py-2 text-[12px]">
+                <span>{deal.offer.status === "countered" ? `The seller offers ${fmtPi(Number(deal.offer.amount))}` : `Your offer of ${fmtPi(Number(deal.offer.amount))} is waiting for the seller`}</span>
+                {deal.offer.status === "countered"
+                  ? <button onClick={acceptCounter} className="btn-primary min-h-9 shrink-0 rounded-lg px-3 text-[12px] font-bold text-black">Accept</button>
+                  : <Link href="/offers" className="shrink-0 font-bold text-teal-700 dark:text-teal-400">View</Link>}
+              </div>
+            )}
+            {mine ? (
+              <Link href="/products/my" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-border text-sm font-bold">
+                <Edit3 className="h-4 w-4" /><span>This is your listing · Manage it</span>
+              </Link>
+            ) : deal.pausedUntil ? (
+              <div role="note" className="flex items-start gap-3 rounded-2xl border border-border bg-secondary/40 px-4 py-3">
+                <Clock className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold">This store is on a break</p>
+                  <p className="text-[11px] text-muted-foreground">{`Back on ${new Date(deal.pausedUntil).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. Save the product to find it later.`}</p>
+                  {deal.pauseNote && <p className="mt-1 text-[12px]">{deal.pauseNote}</p>}
+                </div>
+              </div>
+            ) : soldOut ? (
+              <button onClick={toggleDSave} disabled={!buyerUser} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-border text-sm font-bold disabled:opacity-60">
+                <Bell className="h-4 w-4" /><span>{dSaved ? "We will tell you when it is back" : "Out of stock · Tell me when it is back"}</span>
+              </button>
+            ) : buyerUser ? (
               <div className="flex gap-2">
-                <button onClick={async () => {
-                  const tid = await openDMThread(buyerUser.id!, p.sellerUserId!)
-                  if (tid) window.location.href = `/messages/${tid}`
-                }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-border active:scale-95 transition-transform">
-                  <MessageCircle className="h-5 w-5 text-muted-foreground" />
-                </button>
-                {/* The checkout panel renders only when buyerUser exists, so
-                    for a signed-out visitor this button set a state nothing
-                    read and absolutely nothing happened — the most prominent
-                    control on the page, silently inert. It sends them to
-                    sign in instead, which is the step they are missing. */}
-                {buyerUser ? (
-                  <button disabled={paying} onClick={() => { setPaymentError(""); setShowCheckout(true) }}
-                    className="btn-primary flex-1 rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
-                    {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}
-                    Buy Now with Pi
+                {p.sellerUserId && (
+                  <button aria-label="Message the seller" onClick={async () => {
+                    const tid = await openDMThread(buyerUser.id!, p.sellerUserId!)
+                    if (tid) window.location.href = `/messages/${tid}`
+                  }} className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-border active:scale-95 transition-transform">
+                    <MessageCircle className="h-5 w-5 text-muted-foreground" />
                   </button>
-                ) : (
-                  <Link href="/login"
-                    className="btn-primary flex-1 rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
-                    <ShoppingCart className="h-4 w-4" />
-                    Sign in to buy
-                  </Link>
                 )}
+                {!deal.offer && deal.offersOn && p.sellerUserId && (
+                  <button onClick={() => { setOfferNote(""); setShowOffer(true) }} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl border border-border px-2 text-[13px] font-bold active:scale-[0.98] transition-transform">
+                    <Tag className="h-4 w-4 shrink-0 text-muted-foreground" /><span>Make an offer</span>
+                  </button>
+                )}
+                <button onClick={() => setShowCheckout(true)}
+                  className="btn-primary flex h-12 flex-[1.4] items-center justify-center gap-2 rounded-2xl px-2 text-sm font-bold text-black active:scale-[0.98] transition-transform">
+                  <ShoppingCart className="h-4 w-4 shrink-0" /><span>{accepted ? `Buy for ${fmtPi(Math.min(Number(accepted.amount), activeOffer.price))}` : "Buy Now with Pi"}</span>
+                </button>
               </div>
             ) : (
-              buyerUser ? (
-                <button disabled={paying} onClick={() => { setPaymentError(""); setShowCheckout(true) }}
-                  className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform">
-                  {paying ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShoppingCart className="h-4 w-4" />}
-                  Buy Now with Pi
-                </button>
-              ) : (
-                <Link href="/login"
-                  className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
-                  <ShoppingCart className="h-4 w-4" />
-                  Sign in to buy
-                </Link>
-              )
+              <Link href="/login"
+                className="btn-primary w-full rounded-2xl py-3.5 text-sm font-bold text-black flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
+                <ShoppingCart className="h-4 w-4" />
+                Sign in to buy
+              </Link>
             )}
           </>
         )}
@@ -1547,11 +1308,12 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
       {/* نافذة إتمام الطلب — كمية + بيانات شحن + ملخص + دفع */}
       {showCheckout && buyerUser && (
         <CheckoutSheet
-          product={p} unitPrice={activeOffer.price} user={buyerUser} paying={paying} error={paymentError}
+          product={p} unitPrice={activeOffer.price} offer={accepted} user={buyerUser}
           onClose={() => setShowCheckout(false)}
-          onPayPi={handleBuyWithPi}
+          onPlaced={o => { setPlacedOrder(o); setShowCheckout(false); setDone(true); deal.refresh() }}
         />
       )}
+      {showOffer && <OfferSheet product={p} price={activeOffer.price} onClose={() => setShowOffer(false)} onSent={() => { setShowOffer(false); setOfferNote("Offer sent. You will be notified when the seller answers."); deal.refresh() }} />}
 
       {/* تأكيد الطلب مع رقم التتبّع */}
       {done && placedOrder && (
@@ -1560,94 +1322,6 @@ const ProductDetail = memo(function ProductDetail({ product: p, onClose }: { pro
     </div>
   )
 })
-
-// ── نافذة إتمام الطلب الاحترافية ─────────────────────────────────────────────
-function CheckoutSheet({ product, unitPrice, user, paying, error, onClose, onPayPi }: {
-  product: Product; unitPrice: number; user: DBUser; paying: boolean; error: string
-  onClose: () => void; onPayPi: (co: CheckoutData) => void
-}) {
-  useCloseOnBack(onClose)
-  const maxStock = (product as any).stock ?? 99
-  const [qty, setQty] = useState(1)
-  const [co, setCo] = useState<CheckoutData>({
-    quantity: 1,
-    recipient_name: user.username || "",
-    recipient_phone: (user as any).phone || "",
-    ship_country: user.country || "",
-    ship_city: "", ship_address: "", ship_postal: "",
-  })
-  const [touched, setTouched] = useState(false)
-  const set = (k: keyof CheckoutData) => (e: React.ChangeEvent<HTMLInputElement>) => setCo(c => ({ ...c, [k]: e.target.value }))
-  const total = +(unitPrice * qty).toFixed(4)
-  const valid = co.recipient_name.trim() && co.recipient_phone.trim() && co.ship_country.trim() && co.ship_city.trim() && co.ship_address.trim()
-
-  const submit = () => {
-    setTouched(true)
-    if (!valid) return
-    onPayPi({ ...co, quantity: qty })
-  }
-
-  return (
-    <div className="fixed inset-0 z-[65] flex items-end justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-t-3xl border-t border-border bg-card p-4 pb-8 max-h-[92vh] overflow-y-auto space-y-4" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-black">Checkout</p>
-          <button onClick={onClose}><X className="h-4 w-4" /></button>
-        </div>
-
-        {/* ملخص المنتج + الكمية */}
-        <div className="flex items-center gap-3 rounded-2xl border border-border bg-secondary/30 p-3">
-          <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-secondary flex items-center justify-center text-2xl">
-            {product.image.startsWith("http") ? <img src={product.image} alt="" className="h-full w-full object-cover" /> : product.image}
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-bold">{product.name}</p>
-            <p className="text-[12px] font-black text-amber-400">{fmtPi(unitPrice)}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setQty(q => Math.max(1, q - 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-lg font-bold active:scale-90">−</button>
-            <span className="w-6 text-center text-sm font-black">{qty}</span>
-            <button onClick={() => setQty(q => Math.min(maxStock, q + 1))} className="flex h-8 w-8 items-center justify-center rounded-lg border border-border text-lg font-bold active:scale-90">+</button>
-          </div>
-        </div>
-
-        {/* بيانات الشحن */}
-        <div className="space-y-2">
-          <p className="text-[12px] font-bold flex items-center gap-1.5"><Truck className="h-3.5 w-3.5 text-amber-400" />Shipping details</p>
-          <div className="grid grid-cols-2 gap-2">
-            <input value={co.recipient_name} onChange={set("recipient_name")} placeholder="Full name *" className="col-span-2 rounded-xl input-field px-3 py-2.5 text-sm" />
-            <input value={co.recipient_phone} onChange={set("recipient_phone")} placeholder="Phone *" inputMode="tel" className="col-span-2 rounded-xl input-field px-3 py-2.5 text-sm" />
-            <input value={co.ship_country} onChange={set("ship_country")} placeholder="Country *" className="rounded-xl input-field px-3 py-2.5 text-sm" />
-            <input value={co.ship_city} onChange={set("ship_city")} placeholder="City *" className="rounded-xl input-field px-3 py-2.5 text-sm" />
-            <input value={co.ship_address} onChange={set("ship_address")} placeholder="Street address *" className="col-span-2 rounded-xl input-field px-3 py-2.5 text-sm" />
-            <input value={co.ship_postal} onChange={set("ship_postal")} placeholder="Postal code (optional)" className="col-span-2 rounded-xl input-field px-3 py-2.5 text-sm" />
-          </div>
-          {touched && !valid && <p className="text-[11px] text-red-400">Please fill all required (*) fields</p>}
-        </div>
-
-        {/* ملخص السعر */}
-        <div className="rounded-2xl border border-border bg-secondary/20 p-3 space-y-1 text-[12px]">
-          <div className="flex justify-between text-muted-foreground"><span>{fmtPi(unitPrice)} × {qty}</span><span>{fmtPi(total)}</span></div>
-          <div className="flex justify-between text-muted-foreground"><span>Shipping</span><span>Arranged with seller</span></div>
-          <div className="flex justify-between pt-1 border-t border-border text-sm font-black"><span>Total</span><span className="text-amber-400">{fmtPi(total)}</span></div>
-        </div>
-
-        {/* حماية المشتري — ضمان (Escrow) */}
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-2.5">
-          <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-          <p className="text-[10px] leading-relaxed text-muted-foreground"><span className="font-bold text-emerald-400">Buyer protection:</span> your payment is held securely and only released to the seller after you confirm you received the order. Track it end-to-end with your order number.</p>
-        </div>
-
-        {error && <p className="rounded-lg bg-red-400/10 px-3 py-2 text-[11px] text-red-400">{error}</p>}
-
-        <button onClick={submit} disabled={paying}
-          className="btn-primary w-full rounded-2xl py-3 text-sm font-bold text-black flex items-center justify-center gap-2 disabled:opacity-50">
-          {paying ? <><Loader2 className="h-4 w-4 animate-spin" />Processing…</> : <><ShoppingCart className="h-4 w-4" />Place Order · Pay {fmtPi(total)}</>}
-        </button>
-      </div>
-    </div>
-  )
-}
 
 // ── تأكيد الطلب مع رقم التتبّع ───────────────────────────────────────────────
 function OrderPlacedSheet({ order, onClose }: { order: DBOrder; onClose: () => void }) {
@@ -1668,7 +1342,7 @@ function OrderPlacedSheet({ order, onClose }: { order: DBOrder; onClose: () => v
             className="mt-1 text-[11px] font-semibold text-muted-foreground">{copied ? "Copied ✓" : "Tap to copy"}</button>
         </div>
         <p className="text-[11px] text-muted-foreground">Track it anytime from <span className="font-bold text-foreground">Profile → My Orders</span>.</p>
-        <button onClick={onClose} className="w-full rounded-2xl bg-amber-400 py-3 text-sm font-bold text-black">Done</button>
+        <button onClick={onClose} className="w-full rounded-2xl btn-primary py-3 text-sm font-bold text-black">Done</button>
       </div>
     </div>
   )
@@ -1677,6 +1351,7 @@ function OrderPlacedSheet({ order, onClose }: { order: DBOrder; onClose: () => v
 // ─── Notification panel ───────────────────────────────────────────────────────
 const NotifPanel = memo(function NotifPanel({ notifs, onClose }: { notifs: RealNotif[]; onClose: () => void }) {
   const iconMap: Record<string, React.ReactNode> = {
+    payment: <Wallet className="h-4 w-4 text-emerald-400" />, refund: <Receipt className="h-4 w-4 text-blue-400" />,
     account: <ShieldCheck className="h-4 w-4 text-amber-400" />,
     order:   <Truck className="h-4 w-4 text-emerald-400" />,
     deal: <Tag className="h-4 w-4 text-emerald-400" />, follow: <UserPlus className="h-4 w-4 text-amber-400" />,
@@ -1768,11 +1443,44 @@ const SearchOverlay = memo(function SearchOverlay({ onClose }: { onClose: () => 
     } finally { setImageSearching(false) }
   }, [data])
 
+  // القائمة المحمّلة فيها أحدث 60 منتجاً فقط؛ البحث بالاسم يشمل المعروض كلّه.
+  const [found, setFound] = useState<Product[]>([])
+  const [order, setOrder] = useState<"best" | "low" | "high">("best")
+  const [maxPrice, setMaxPrice] = useState("")
+  useEffect(() => {
+    const q = query.trim()
+    setFound([])
+    if (q.length < 2) return
+    let active = true
+    const t = setTimeout(() => getProducts({ search: q, limit: 60 }).then(r => { if (active) setFound(r.map(dbProductToProduct)) }), 250)
+    return () => { active = false; clearTimeout(t) }
+  }, [query])
+  const matches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    const near = (data?.ranked ?? []).filter(p => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || p.seller.toLowerCase().includes(q))
+    return mergePages([near, found])
+  }, [query, data, found])
   const results = useMemo(() => {
-    if (!query.trim() || !data?.ranked) return []
-    const q = query.toLowerCase()
-    return data.ranked.filter(p => p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || p.seller.toLowerCase().includes(q))
-  }, [query, data])
+    const cap = Number(maxPrice)
+    const list = cap > 0 ? matches.filter(p => p.price <= cap) : matches
+    return order === "best" ? list : [...list].sort((a, b) => order === "low" ? a.price - b.price : b.price - a.price)
+  }, [matches, order, maxPrice])
+
+  // تنبيه البحث + ما شاهدته أخيراً (على هذا الجهاز فقط)
+  const [alertMsg, setAlertMsg] = useState("")
+  const [savedSearches, setSavedSearches] = useState<{ id: number; query: string; max_price: number | null }[]>([])
+  const loadSearches = useCallback(() => { if (searchUser?.id) storeApi<{ searches: typeof savedSearches }>("searches").then(r => { if (r.ok) setSavedSearches(r.searches) }) }, [searchUser?.id])
+  useEffect(() => { loadSearches() }, [loadSearches])
+  useEffect(() => { setAlertMsg("") }, [query, maxPrice])
+  const saveAlert = async () => {
+    const r = await storeApi("searchSave", { query, maxPrice })
+    setAlertMsg(r.ok ? "Done. We will notify you when a matching product is listed." : r.error)
+    loadSearches()
+  }
+  const [viewed, setViewed] = useState<RecentItem[]>([])
+  useEffect(() => { setViewed(recent()) }, [selected])
+  const openRecent = (id: number) => getProductById(String(id)).then(p => { if (p) setSelected(dbProductToProduct(p)) })
 
   // بحث موحّد: أشخاص + مجتمعات (إلى جانب المنتجات) — مثل البحث الشامل عالمياً
   const [people, setPeople] = useState<Awaited<ReturnType<typeof searchAccounts>>>([])
@@ -1847,6 +1555,36 @@ const SearchOverlay = memo(function SearchOverlay({ onClose }: { onClose: () => 
         )}
         {!query && imageResults === null && !imageSearching && (
           <div className="space-y-4">
+            {viewed.length > 0 && (
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold text-muted-foreground">Recently viewed</p>
+                  <button onClick={() => { forgetRecent(); setViewed([]) }} className="min-h-8 text-[11px] font-semibold text-muted-foreground">Clear</button>
+                </div>
+                <div className="flex gap-2.5 overflow-x-auto pb-1">
+                  {viewed.map(v => (
+                    <button key={v.id} onClick={() => openRecent(v.id)} className="w-20 shrink-0 text-start">
+                      <div className="h-20 w-20 overflow-hidden rounded-xl bg-secondary"><ProductMedia src={v.image} alt={v.name} className="h-full w-full object-cover" emojiClassName="text-2xl" /></div>
+                      <p className="mt-1 truncate text-[11px] font-semibold">{v.name}</p>
+                      <p className="text-[11px] font-black text-amber-400">{fmtPi(v.price)}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {savedSearches.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-bold text-muted-foreground">Your search alerts</p>
+                <div className="flex flex-wrap gap-2">
+                  {savedSearches.map(s => (
+                    <span key={s.id} className="flex items-center rounded-xl border border-border bg-secondary/40 text-xs font-medium">
+                      <button onClick={() => { setQuery(s.query); setMaxPrice(s.max_price ? String(s.max_price) : "") }} className="min-h-9 ps-3" translate="no">{s.query}{s.max_price ? ` ≤ ${Number(s.max_price)}π` : ""}</button>
+                      <button onClick={() => storeApi("searchDelete", { searchId: s.id }).then(loadSearches)} aria-label="Delete" className="flex h-9 w-9 items-center justify-center text-muted-foreground"><X className="h-3.5 w-3.5" /></button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
             {trendingTerms.length > 0 && (
               <div>
                 <p className="mb-2 text-xs font-bold text-muted-foreground">Trending now</p>
@@ -1871,6 +1609,18 @@ const SearchOverlay = memo(function SearchOverlay({ onClose }: { onClose: () => 
                 </div>
               </div>
             )}
+          </div>
+        )}
+        {query.trim().length >= 2 && imageResults === null && (
+          <div className="mb-4 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={order} onChange={e => setOrder(e.target.value as typeof order)} aria-label="Sort" className="h-10 rounded-xl input-field px-2.5 text-[12px] font-semibold">
+                <option value="best">Best match</option><option value="low">Lowest price</option><option value="high">Highest price</option>
+              </select>
+              <input value={maxPrice} onChange={e => setMaxPrice(e.target.value.replace(",", ".").replace(/[^\d.]/g, ""))} inputMode="decimal" placeholder="Highest price (π)" aria-label="Highest price (π)" className="h-10 w-36 rounded-xl input-field px-3 text-[12px]" />
+              {searchUser && <button onClick={saveAlert} className="flex h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-[12px] font-bold"><Bell className="h-3.5 w-3.5 text-amber-400" /><span>Alert me</span></button>}
+            </div>
+            {alertMsg && <p role="status" className="text-[12px] text-muted-foreground">{alertMsg}</p>}
           </div>
         )}
         {query && results.length === 0 && people.length === 0 && groups.length === 0 && (
@@ -1920,7 +1670,7 @@ const SearchOverlay = memo(function SearchOverlay({ onClose }: { onClose: () => 
             {/* منتجات */}
             {results.length > 0 && (
               <div>
-                <p className="mb-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Products ({results.length})</p>
+                <p className="mb-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider">{`Products (${results.length})`}</p>
                 <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
                   {results.map(p => <ProductCard key={p.id} product={p} onOpen={setSelected} currentUser={searchUser} />)}
                 </div>
@@ -3806,10 +3556,8 @@ function CreateStreamModal({ onClose, user, onGoLive, onScheduled }:
 function BusinessTab() {
   const { user: bizUser }           = useUserAuth()
   const realStats = useRealStats()
-  const { data: subData }           = useSubscription(bizUser?.id || "")
+  const { plan: sub } = usePlan(bizUser?.id)
   const [section, setSection]       = useState<"dashboard" | "brands" | "plans">("dashboard")
-  const [activating, setActivating] = useState(false)
-  const [planMsg, setPlanMsg]       = useState("")
   const [showAnnounce, setShowAnnounce] = useState(false)
   const [announceText, setAnnounceText] = useState("")
   const [announcing, setAnnouncing]     = useState(false)
@@ -3844,105 +3592,6 @@ function BusinessTab() {
     await deletePost(id); loadAnnouncements()
   }
 
-  const sub = subData?.subscription
-
-  const plans = [
-    {
-      tier: "pro" as const, label: "Premium Seller", price: 49,
-      color: "border-amber-400/30 bg-amber-400/5",
-      icon: <Crown className="h-5 w-5 text-amber-400" />,
-      // مزايا فعلية تعمل تقنياً بعد التفعيل (لا واجهة فقط):
-      features: [
-        "Verified Premium badge on every product & post",
-        "Priority placement in the smart feed & search",
-        "Premium storefront styling (gold highlight)",
-        "Business analytics dashboard",
-      ],
-    },
-    {
-      tier: "enterprise" as const, label: "Official Brand", price: 199,
-      color: "border-blue-400/30 bg-blue-400/5",
-      icon: <Building className="h-5 w-5 text-blue-400" />,
-      features: [
-        "Official Brand badge (blue, verified) on all listings",
-        "Top priority placement across discovery & search",
-        "Distinct official storefront styling",
-        "Includes every Premium perk",
-      ],
-    },
-  ]
-
-  const PLAN_PRICES: Record<"pro" | "enterprise", number> = { pro: 49, enterprise: 199 }
-
-  const activatePlan = useCallback(async (tier: "pro" | "enterprise") => {
-    if (!bizUser?.id) { setPlanMsg("Please log in to activate a plan"); return }
-    const hasPi = typeof window !== "undefined" && !!window.Pi
-    if (!hasPi) { setPlanMsg("Pi payment requires Pi Browser — open this app inside Pi Browser to subscribe"); return }
-
-    setActivating(true); setPlanMsg("")
-
-    // Pre-authenticate with Pi to get an access token for Pi-only users
-    // who have no Supabase session — the token is verified server-side.
-    let piAccessToken: string | null = null
-    try {
-      const piAuth = await window.Pi!.authenticate(["payments", "username"], () => {})
-      piAccessToken = piAuth?.accessToken ?? null
-      try { setPiAccessToken(piAccessToken) } catch {}
-    } catch {}
-
-    const buildPaymentHeaders = async (): Promise<Record<string, string>> => {
-      const headers: Record<string, string> = { "Content-Type": "application/json" }
-      const { data: { session } } = await supabase.auth.getSession()
-      if (session?.access_token) headers["Authorization"] = `Bearer ${session.access_token}`
-      else if (piAccessToken) headers["X-Pi-Token"] = piAccessToken
-      return headers
-    }
-
-    try {
-      window.Pi!.createPayment(
-        {
-          amount: PLAN_PRICES[tier],
-          memo: `Dabia ${tier} subscription`,
-          metadata: { tier, userId: bizUser.id },
-        },
-        {
-          onReadyForServerApproval: async (paymentId: string) => {
-            try {
-              await fetch("/api/dabia/payments", {
-                method: "POST",
-                headers: await buildPaymentHeaders(),
-                body: JSON.stringify({ action: "approve", paymentId }),
-              })
-            } catch {}
-          },
-          onReadyForServerCompletion: async (paymentId: string, txid: string) => {
-            try {
-              await fetch("/api/dabia/payments", {
-                method: "POST",
-                headers: await buildPaymentHeaders(),
-                body: JSON.stringify({ action: "complete", paymentId, txid }),
-              })
-            } catch {}
-            const res = await fetch("/api/dabia/subscriptions", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ userId: bizUser.id, tier, paymentId, txId: txid }),
-            })
-            const data = await res.json()
-            setPlanMsg(data.success ? `${tier.toUpperCase()} activated!` : (data.error || "Activation failed"))
-            mutate(`/api/dabia/subscriptions?userId=${bizUser.id}`)
-            setActivating(false)
-          },
-          onCancel: () => { setActivating(false); setPlanMsg("Payment cancelled") },
-          onError:  (err: any) => { setActivating(false); setPlanMsg(err?.message || "Payment failed") },
-        }
-      )
-    } catch (e) {
-      setActivating(false)
-      setPlanMsg(e instanceof Error ? e.message : "Payment failed")
-    }
-  }, [bizUser?.id])
-
   return (
     <div className="space-y-4 pb-6">
       <div className="flex items-center justify-between">
@@ -3952,7 +3601,7 @@ function BusinessTab() {
         </div>
         {sub && (
           <span className="flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-400/10 px-3 py-1 text-[11px] font-bold text-amber-400">
-            <Crown className="h-3.5 w-3.5" />{sub.tier.toUpperCase()}
+            <Crown className="h-3.5 w-3.5" /><span>{PLANS[sub.tier].name}</span>
           </span>
         )}
       </div>
@@ -3964,6 +3613,12 @@ function BusinessTab() {
             className={`flex-1 rounded-xl py-2 text-[12px] font-bold capitalize transition-all ${section === sec ? "btn-primary text-black" : "border border-border bg-secondary/40 text-muted-foreground"}`}>
             {sec}
           </button>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        {[{ href: "/store", label: "Store tools", Icon: BarChart3 }, { href: "/offers", label: "Offers", Icon: Tag }, { href: "/payments", label: "Payments", Icon: Receipt }].map(({ href, label, Icon }) => (
+          <Link key={href} href={href} className="flex min-h-16 flex-col items-center justify-center gap-1.5 rounded-2xl border border-border bg-card text-[12px] font-bold active:scale-[0.98]"><Icon className="h-4 w-4 text-amber-400" /><span>{label}</span></Link>
         ))}
       </div>
 
@@ -4046,7 +3701,7 @@ function BusinessTab() {
                 </div>
                 <div>
                   <p className="text-[12px] font-bold">{fmtNum(realStats.activeMerchants)} Active Merchant Accounts</p>
-                  <p className="text-[11px] text-muted-foreground">Verified and currently selling on Dabia</p>
+                  <p className="text-[11px] text-muted-foreground">Stores open on Dabia</p>
                 </div>
               </div>
 
@@ -4055,8 +3710,8 @@ function BusinessTab() {
                   <Zap className="h-4 w-4 text-muted-foreground" />
                 </div>
                 <div>
-                  <p className="text-[12px] font-bold">Fair Ranking Guaranteed</p>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground mt-0.5">Sponsored listings are always clearly labeled and kept visually separate from organic results.</p>
+                  <p className="text-[12px] font-bold">How products are ranked</p>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground mt-0.5">The smart feed ranks products by likes, comments, shares, orders and reviews. Stores on a paid plan get a fixed boost and carry their badge.</p>
                 </div>
               </div>
             </>
@@ -4074,89 +3729,28 @@ function BusinessTab() {
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/20">
                 <Building className="h-5 w-5 text-blue-400" />
               </div>
-              <div>
-                <p className="font-bold text-sm text-blue-400">Official Brand Accounts</p>
-                <p className="text-[11px] text-muted-foreground">Manufacturer-verified storefronts</p>
-              </div>
+              <p className="font-bold text-sm text-blue-400">Official Brand Accounts</p>
             </div>
             <p className="text-[12px] leading-relaxed text-muted-foreground">
-              Official Brand accounts are exclusively for verified manufacturers and companies, reviewed manually before approval. Products from Official accounts are clearly labeled so buyers always know the source.
+              For companies and manufacturers that sell their own brand. A person reviews every application before the blue badge can be activated.
             </p>
-            <div className="space-y-1.5">
-              {[
-                { label: "Dedicated verified storefront",      icon: <Store className="h-3.5 w-3.5 text-blue-400" /> },
-                { label: "Manually verified Official badge",  icon: <ShieldCheck className="h-3.5 w-3.5 text-blue-400" /> },
-                { label: "Direct manufacturer pricing",         icon: <Tag className="h-3.5 w-3.5 text-blue-400" /> },
-                { label: "Separated from imitation listings",   icon: <BadgeCheck className="h-3.5 w-3.5 text-blue-400" /> },
-              ].map(f => (
-                <div key={f.label} className="flex items-center gap-2.5 rounded-xl bg-background/60 px-3 py-2">
-                  {f.icon}<span className="text-[11px] font-medium">{f.label}</span>
-                </div>
-              ))}
-            </div>
-            <button onClick={() => setSection("plans")} className="w-full rounded-xl border border-blue-400/30 bg-blue-400/10 py-2.5 text-[12px] font-bold text-blue-400 hover:bg-blue-400/15 transition-colors">
-              Apply for Official Brand Status
-            </button>
+            {bizUser?.id && <BrandApplication userId={String(bizUser.id)} />}
           </div>
-
           <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4 space-y-3">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/20">
                 <Crown className="h-5 w-5 text-amber-400" />
               </div>
-              <div>
-                <p className="font-bold text-sm text-amber-400">Premium Sellers</p>
-                <p className="text-[11px] text-muted-foreground">Verified high-trust merchants</p>
-              </div>
+              <p className="font-bold text-sm text-amber-400">Premium Sellers</p>
             </div>
-            <p className="text-[12px] leading-relaxed text-muted-foreground">Premium sellers are thoroughly verified with high trust scores. They display the gold badge and receive priority in price comparison results.</p>
-            <div className="grid grid-cols-3 gap-2 text-center">
-              {[{ label: "Trust Score", val: "95+" }, { label: "Sales", val: "500+" }, { label: "Reviews", val: "100+" }].map(m => (
-                <div key={m.label} className="rounded-xl bg-background/60 p-2">
-                  <p className="font-black text-base text-amber-400">{m.val}</p>
-                  <p className="text-[10px] text-muted-foreground">{m.label}</p>
-                </div>
-              ))}
-            </div>
+            <p className="text-[12px] leading-relaxed text-muted-foreground">The gold badge means the store is on a paid plan. It is not a review of the store: look at its rating and completed orders for that.</p>
+            <button onClick={() => setSection("plans")} className="min-h-11 w-full rounded-xl border border-amber-400/30 bg-amber-400/10 text-[12px] font-bold text-amber-400">See the plans</button>
           </div>
         </div>
       )}
 
       {/* PLANS */}
-      {section === "plans" && (
-        <div className="space-y-3">
-          {sub && (
-            <div className="rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3 flex items-center gap-3">
-              <Crown className="h-6 w-6 text-amber-400 shrink-0" />
-              <div>
-                <p className="text-sm font-bold capitalize">{sub.tier} Plan Active</p>
-                <p className="text-[10px] text-muted-foreground">Expires {sub.expiresAt.slice(0, 10)}</p>
-              </div>
-            </div>
-          )}
-          {plans.map(p => (
-            <div key={p.tier} className={`rounded-2xl border p-4 space-y-3 ${p.color}`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">{p.icon}<p className="font-bold">{p.label}</p></div>
-                <p className="text-xl font-black text-amber-400">{fmtPi(p.price)}<span className="text-[11px] font-normal text-muted-foreground">/mo</span></p>
-              </div>
-              <ul className="space-y-1.5">
-                {p.features.map(f => (
-                  <li key={f} className="flex items-start gap-2 text-[11px]">
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400 mt-0.5" />
-                    <span className="text-muted-foreground leading-tight">{f}</span>
-                  </li>
-                ))}
-              </ul>
-              <button onClick={() => activatePlan(p.tier)} disabled={activating || sub?.tier === p.tier}
-                className={`w-full rounded-xl py-2.5 text-sm font-bold transition-all disabled:opacity-50 ${sub?.tier === p.tier ? "bg-emerald-400/10 text-emerald-400" : "btn-primary text-black"}`}>
-                {sub?.tier === p.tier ? "Active Plan" : activating ? "Activating…" : `Activate ${p.label}`}
-              </button>
-            </div>
-          ))}
-          {planMsg && <p className="text-center text-[11px] text-emerald-400">{planMsg}</p>}
-        </div>
-      )}
+      {section === "plans" && bizUser?.id && <Plans userId={String(bizUser.id)} />}
     </div>
   )
 }
@@ -4169,8 +3763,8 @@ function ProfileTab() {
   // Decides which sign-in path the guest card offers: email on the public
   // web, Pi-only on the Pi surface. See lib/pi-mode.ts.
   const piMode = usePiMode()
-  const { data: subData } = useSubscription(profileUser?.id || "")
-  const sub = subData?.subscription
+  const { plan: sub } = usePlan(profileUser?.id)
+  const isAdmin = useIsAdmin(profileUser?.id)
   const [orderCount, setOrderCount] = useState<number | null>(null)
   const [savedCountReal, setSavedCountReal] = useState<number | null>(null)
   const [shareMsg, setShareMsg] = useState("")
@@ -4212,16 +3806,11 @@ function ProfileTab() {
     getFollowCounts(profileUser.id).then(setFollowCounts).catch(() => {})
     getWalletBalance(profileUser.id).then(setWalletPreview).catch(() => setWalletPreview(0))
     // جلب تحليلات الزوار للأدمين فقط
-    if (profileUser.emall === "maskmal088@gmail.com") {
-      supabase.auth.getSession().then(({ data }) => {
-        const token = data.session?.access_token
-        if (!token) return
-        fetch("/api/dabia/analytics", {
-          headers: { Authorization: `Bearer ${token}` },
-        }).then(r => r.ok ? r.json() : null).then(d => { if (d) setAnalyticsData(d) }).catch(() => {})
-      })
+    if (isAdmin) {
+      buildAuthHeaders().then(headers => fetch("/api/dabia/analytics", { headers }))
+        .then(r => r.ok ? r.json() : null).then(d => { if (d) setAnalyticsData(d) }).catch(() => {})
     }
-  }, [profileUser?.id, profileUser?.emall])
+  }, [profileUser?.id, isAdmin])
 
   const handleShareApp = useCallback(async () => {
     const url = (typeof window !== "undefined" && window.location?.origin) || "https://dabia4490.pinet.com"
@@ -4256,7 +3845,9 @@ function ProfileTab() {
   const actions = [
     { label: "Order History",  icon: <Receipt className="h-4 w-4" />,     badge: orderCount === null ? "…" : `${orderCount} order${orderCount === 1 ? "" : "s"}`,  href: "/orders", onAction: null },
     { label: "Saved Products", icon: <BookmarkPlus className="h-4 w-4" />, badge: savedCountReal === null ? "…" : `${savedCount} item${savedCount === 1 ? "" : "s"}`,     href: "/saved", onAction: null },
-    { label: "Invite & Earn",  icon: <UserPlus className="h-4 w-4" />,     badge: "Share App", href: null, onAction: handleShareApp },
+    { label: "Payments",       icon: <Wallet className="h-4 w-4" />,       badge: "Receipts", href: "/payments", onAction: null },
+    { label: "Offers",         icon: <Tag className="h-4 w-4" />,          badge: "",         href: "/offers", onAction: null },
+    { label: "Invite Friends",  icon: <UserPlus className="h-4 w-4" />,     badge: "Share App", href: null, onAction: handleShareApp },
     { label: profileUser?.hide_location ? "Show My Location" : "Hide My Location", icon: profileUser?.hide_location ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />, badge: profileUser?.hide_location ? "Hidden" : "Visible", href: null, onAction: toggleHideLocation },
     { label: "Security",       icon: <ShieldCheck className="h-4 w-4" />,  badge: "",             href: "/security", onAction: null },
     ...(isPending ? [
@@ -4264,11 +3855,12 @@ function ProfileTab() {
     ] : []),
     ...(isMerchant ? [
       { label: "Add Product",   icon: <Store className="h-4 w-4" />,        badge: "Merchant",     href: "/products/add" },
+      { label: "Store tools",   icon: <BarChart3 className="h-4 w-4" />,    badge: "",             href: "/store" },
       { label: "My Products",   icon: <Layers className="h-4 w-4" />,       badge: "",             href: "/products/my" },
     ] : [
       { label: "Start Selling", icon: <Store className="h-4 w-4" />,        badge: "Free",         href: "/products/add" },
     ]),
-    ...(profileUser?.emall === "maskmal088@gmail.com" ? [
+    ...(isAdmin ? [
       { label: "Admin Verification Panel", icon: <ShieldCheck className="h-4 w-4" />, badge: "Admin", href: "/admin" },
     ] : []),
     { label: "Social Links",  icon: <Share2 className="h-4 w-4" />,       badge: "",             href: "/social-links", onAction: null },
@@ -4309,7 +3901,7 @@ function ProfileTab() {
                   <p className="text-lg font-black leading-none truncate">{profileUser.username}</p>
                   {sub && (
                     <span className="flex items-center gap-0.5 rounded-full bg-amber-400/15 border border-amber-400/25 px-1.5 py-0.5 text-[9px] font-bold text-amber-400">
-                      <Crown className="h-2 w-2" />{sub.tier.toUpperCase()}
+                      <Crown className="h-2 w-2" /><span>{PLANS[sub.tier].name}</span>
                     </span>
                   )}
                 </div>
@@ -4401,27 +3993,26 @@ function ProfileTab() {
               <p className="text-3xl font-black text-amber-400 tracking-tight">
                 {hideBalancePreview ? "•••π" : `${walletPreview.toLocaleString()}π`}
               </p>
-              <Progress value={96} className="h-1 mt-2.5 mb-1" />
-              <p className="text-[10px] text-muted-foreground">96% profile strength · <span className="text-amber-400 font-semibold">View wallet →</span></p>
+              <p className="mt-2 text-[11px] font-semibold text-amber-400">View wallet →</p>
             </Link>
           </div>
 
           {/* ── PLAN CARD (if subscribed) ─────────────────────────────────────── */}
           {sub && (
-            <div className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4 flex items-center gap-3">
+            <Link href="/?tab=business" className="rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4 flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-400/15">
                 <Crown className="h-5 w-5 text-amber-400" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-black capitalize">{sub.tier} Plan</p>
-                <p className="text-[10px] text-muted-foreground">Expires {sub.expiresAt.slice(0, 10)} · {sub.features.length} features</p>
+                <p className="text-[13px] font-black">{PLANS[sub.tier].name}</p>
+                <p className="text-[11px] text-muted-foreground">{`Paid until ${new Date(sub.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`}</p>
               </div>
               <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
-            </div>
+            </Link>
           )}
 
           {/* ── ADMIN ANALYTICS ───────────────────────────────────────────────── */}
-          {profileUser?.emall === "maskmal088@gmail.com" && analyticsData && (
+          {isAdmin && analyticsData && (
             <div className="rounded-2xl border border-border bg-card overflow-hidden">
               <div className="px-4 pt-3.5 pb-2 flex items-center gap-2 border-b border-border">
                 <BarChart3 className="h-4 w-4 text-amber-400 shrink-0" />
@@ -4516,6 +4107,28 @@ function ProfileTab() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// الحالة الحالية تُعاد كما هي: تمريرها null يجعل Next يعيد تركيب الصفحة عند أوّل
+// رجوع، فيضيع المنتج المفتوح مع نافذة الدفع التي أُغلقت.
+const cleanUrl = (url: string) => window.history.replaceState(window.history.state, "", url)
+
+const TABS: Tab[] = ["home", "discover", "space", "business", "profile", "social"]
+// يعمل أيضاً حين يُضغط الرابط من داخل الصفحة نفسها، فلا يُعاد تركيبها.
+function useSearchTab(): Tab | null {
+  const [tab, setTab] = useState<Tab | null>(null)
+  useEffect(() => {
+    const read = () => { const t = new URLSearchParams(window.location.search).get("tab") as Tab; setTab(TABS.includes(t) ? t : null) }
+    read()
+    const click = (e: MouseEvent) => {
+      const a = (e.target as Element)?.closest?.("a[href*='?tab=']") as HTMLAnchorElement | null
+      const t = a && new URL(a.href).searchParams.get("tab") as Tab
+      if (t && TABS.includes(t)) { setTab(null); setTimeout(() => setTab(t), 60) }
+    }
+    document.addEventListener("click", click)
+    return () => document.removeEventListener("click", click)
+  }, [])
+  return tab
+}
+
 // ─── ROOT ─────────────────────────────────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function DabiaApp() {
@@ -4531,9 +4144,17 @@ export default function DabiaApp() {
   // يُقرأ التبويب المحفوظ بعد أوّل رسم لا أثناءه: قراءته داخل useState كانت
   // تجعل أوّل رسم في المتصفّح يخالف صفحة الخادم، فيرمي React خطأ hydration.
   const [tab, setTabState] = useState<Tab>("home")
+  // الإشعارات والصفحات الأخرى تفتح تبويباً بعينه عبر ‎/?tab=business
+  const linkedTab = useSearchTab()
   useEffect(() => {
     try { const t = sessionStorage.getItem("dabia_active_tab") as Tab | null; if (t) setTabState(t) } catch {}
   }, [])
+  useEffect(() => {
+    if (!linkedTab) return
+    setTabState(linkedTab)
+    try { sessionStorage.setItem("dabia_active_tab", linkedTab) } catch {}
+    cleanUrl(window.location.pathname)
+  }, [linkedTab])
   const setTab = useCallback((t: Tab) => {
     setTabState(t)
     try { sessionStorage.setItem("dabia_active_tab", t) } catch {}
@@ -4580,26 +4201,20 @@ export default function DabiaApp() {
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(async reg => {
       // اطلب إذن Push إذا كان المستخدم مسجّلاً ولم يسبق الاشتراك
       if (!dbUser?.id) return
-      if (Notification.permission === "denied") return
-      if (Notification.permission === "default") {
-        const perm = await Notification.requestPermission()
-        if (perm !== "granted") return
-      }
+      if (!("Notification" in window) || !reg.pushManager || Notification.permission === "denied") return
       try {
         const res = await fetch("/api/dabia/push")
         const { publicKey } = await res.json()
-        if (!publicKey) return
+        if (!publicKey) return   // لا يُطلب إذن لإشعارات لا يستطيع الخادم إرسالها
+        if (Notification.permission === "default" && await Notification.requestPermission() !== "granted") return
         const existing = await reg.pushManager.getSubscription()
         const sub = existing ?? await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(publicKey),
         })
-        const { data: { session } } = await supabase.auth.getSession()
-        const token = session?.access_token
-        if (!token) return
         await fetch("/api/dabia/push", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: await buildAuthHeaders(),
           body: JSON.stringify({
             endpoint: sub.endpoint,
             p256dh:   arrayBufferToBase64(sub.getKey("p256dh")),
@@ -4681,7 +4296,7 @@ export default function DabiaApp() {
       // إزالة المعامل من الرابط بعد قراءته حتى لا يُعاد فتح المنتج عند التنقّل
       if (queryId) {
         const clean = window.location.pathname + window.location.hash
-        window.history.replaceState(null, "", clean || "/")
+        cleanUrl(clean || "/")
       }
       getProductById(pendingId).then(p => { if (p) setDeepLinkProduct(dbProductToProduct(p)) })
     } catch {}

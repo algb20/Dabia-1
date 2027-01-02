@@ -27,6 +27,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { escrowVerdict, type StatusEvent } from "@/lib/dabia/escrow"
+import { sweepIntents, sweepPlans } from "@/lib/dabia/checkout"
 import { notifyMany, pi, type NotifyInput } from "@/lib/dabia/notify"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { clearUnfinished, payFromWallet, resolveEarlier, SETTLE_MS, walletReady } from "@/lib/dabia/wallet-pay"
@@ -212,6 +213,11 @@ export async function GET(req: NextRequest) {
   // is in the queue this run rather than waiting another day.
   const swept = await sweepEscrow(admin)
 
+  // Payments cut off half way, and plans that ended or are about to. Neither
+  // may stop the payouts below.
+  const intents = await sweepIntents(admin).catch(() => null)
+  const plans = await sweepPlans(admin).catch(() => null)
+
   // A run that died after claiming a row left it "sent" for good. Once it is too
   // old to belong to a live run it goes back in the queue; its saved hash is
   // what keeps it from being paid again.
@@ -272,6 +278,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       drained: 0,
+      intents, plans,
       queued: payable.length,
       withheld,
       owed: Number(owed.toFixed(7)),
@@ -297,7 +304,7 @@ export async function GET(req: NextRequest) {
   }).catch(() => false)
   if (!clear) {
     return NextResponse.json({
-      ok: true, drained: 0, queued: payable.length, withheld, owed: Number(owed.toFixed(7)),
+      ok: true, intents, plans, drained: 0, queued: payable.length, withheld, owed: Number(owed.toFixed(7)),
       blocked: "An earlier payment is not settled yet. Nothing new was sent; the next run checks again.",
     })
   }
@@ -373,6 +380,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
+    intents, plans,
     drained: results.filter(r => r.ok).length,
     failed:  results.filter(r => !r.ok).length,
     results,

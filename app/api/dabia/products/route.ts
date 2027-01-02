@@ -12,6 +12,7 @@ import { validateListing, firstProblem } from "@/lib/dabia/listing"
 import { getAdminClient } from "@/lib/dabia/db/admin"
 import { resolveUserId } from "@/lib/dabia/db/resolve-user"
 import { canSell } from "@/lib/dabia/seller-rules"
+import { alertSavers, alertSearches } from "@/lib/dabia/alerts"
 
 // حقول المنتج المسموح للبائع كتابتها — قائمة بيضاء صارمة.
 // مُستبعَد عمداً: seller_user_id (من الهوية)، rating/review_count/view_count
@@ -21,6 +22,9 @@ const PRODUCT_FIELDS = [
   "image", "images", "video_url", "seller_name", "stock",
   "deal_ends_at", "deal_label",
 ] as const
+
+// حالة المنتج قبل التعديل: منها يُعرف أنّ السعر انخفض أو المخزون عاد.
+const BEFORE = "id, name, price, stock, active, seller_user_id"
 
 export async function POST(req: NextRequest) {
   const admin = getAdminClient()
@@ -49,13 +53,14 @@ export async function POST(req: NextRequest) {
       for (const f of PRODUCT_FIELDS) if (src[f] !== undefined) row[f] = src[f]
       const { data, error } = await admin.from("products").insert(row).select().single()
       if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+      await alertSearches(admin, data)
       return NextResponse.json({ product: data })
     }
 
     // ── تعديل منتج — صاحبه فقط ───────────────────────────────────────────────
     case "update": {
       const id = body?.id
-      const { data: owner } = await admin.from("products").select("seller_user_id").eq("id", id).maybeSingle()
+      const { data: owner } = await admin.from("products").select(BEFORE).eq("id", id).maybeSingle()
       if (!owner || String(owner.seller_user_id) !== meId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
@@ -69,17 +74,19 @@ export async function POST(req: NextRequest) {
       for (const f of PRODUCT_FIELDS) if (src[f] !== undefined) payload[f] = src[f]
       const { data, error } = await admin.from("products").update(payload).eq("id", id).select().single()
       if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+      await alertSavers(admin, owner, data)
       return NextResponse.json({ product: data })
     }
 
     // ── تفعيل/إيقاف منتج — صاحبه فقط ─────────────────────────────────────────
     case "toggleActive": {
       const id = body?.id
-      const { data: owner } = await admin.from("products").select("seller_user_id").eq("id", id).maybeSingle()
+      const { data: owner } = await admin.from("products").select(BEFORE).eq("id", id).maybeSingle()
       if (!owner || String(owner.seller_user_id) !== meId) {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 })
       }
       const { error } = await admin.from("products").update({ active: !!body?.active }).eq("id", id)
+      if (!error) await alertSavers(admin, owner, { ...owner, active: !!body?.active })
       return NextResponse.json({ ok: !error })
     }
 
@@ -100,6 +107,9 @@ export async function POST(req: NextRequest) {
       const rating = Math.max(1, Math.min(5, Number(body?.rating) || 0))
       const text = typeof body?.body === "string" ? body.body.slice(0, 2000) : null
       if (!productId || !rating) return NextResponse.json({ error: "Missing fields" }, { status: 400 })
+      const { data: target } = await admin.from("products").select("seller_user_id").eq("id", productId).maybeSingle()
+      if (!target) return NextResponse.json({ error: "This product no longer exists." }, { status: 404 })
+      if (String(target.seller_user_id) === meId) return NextResponse.json({ error: "You cannot review your own product." }, { status: 403 })
       // اسم المستخدم يُقرأ من الخادم لمنع انتحال هوية معلن التقييم
       const { data: u } = await admin.from("users").select("username").eq("id", Number(meId)).maybeSingle()
       const { data, error } = await admin.from("product_reviews").upsert(
