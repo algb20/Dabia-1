@@ -460,6 +460,10 @@ export const AR: Record<string, string> = {
   "https://yourbusiness.com": "https://yourbusiness.com",
   "Electronics, Handmade jewelry, Home decor": "إلكترونيات، مجوهرات يدوية، ديكور",
   "Cairo, Egypt": "القاهرة، مصر",
+  "Sales and refunds": "المبيعات والمستردّات",
+  "See payments": "عرض المدفوعات",
+  "This money goes straight to your Pi wallet.": "يصل هذا المال مباشرة إلى محفظة Pi الخاصة بك.",
+  "Sent": "أُرسل",
 }
 
 // صيغ العدد العربية: 1 مفرد، 2 مثنّى، 3–10 جمع، وما فوقها مفرد.

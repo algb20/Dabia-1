@@ -161,4 +161,4 @@ than hidden, so the surface does not promise what it is not yet running.
 
 Everything else described above is implemented and verified: 28 routes return
 200 with no console or network errors, contrast measured at 0 failures against
-WCAG AA in both themes, and 352 checks pass.
+WCAG AA in both themes, and 354 checks pass.

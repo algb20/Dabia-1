@@ -1,9 +1,10 @@
 "use client"
 import { useTranslation as useDabiaTranslation } from "@/hooks/use-translation"
 import { useState, useEffect } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useUserAuth } from "@/hooks/use-user-auth"
-import { getWalletBalance, getWalletTransactions, requestWithdrawal, listWithdrawals, type DBWalletTransaction, type DBWithdrawal } from "@/lib/dabia/db"
+import { getWallet, type WalletSummary, getWalletTransactions, requestWithdrawal, listWithdrawals, type DBWalletTransaction, type DBWithdrawal } from "@/lib/dabia/db"
 import { X, ArrowUpRight, ArrowDownLeft, RefreshCw, Loader2, Wallet, Eye, EyeOff, Banknote } from "lucide-react"
 import SignedOut from "@/components/signed-out"
 
@@ -17,6 +18,7 @@ export default function WalletPage() {
   const [refreshing, setRefreshing] = useState(false)
   const [hideBalance, setHideBalance] = useState(false)
   const [withdrawals, setWithdrawals] = useState<DBWithdrawal[]>([])
+  const [earnings, setEarnings] = useState<WalletSummary["earnings"] | null>(null)
   const [showWithdraw, setShowWithdraw] = useState(false)
   const [wAmount, setWAmount] = useState("")
   const [wBusy, setWBusy] = useState(false)
@@ -47,11 +49,12 @@ export default function WalletPage() {
   const load = async () => {
     if (!user?.id) return
     const [bal, transactions, wd] = await Promise.all([
-      getWalletBalance(user.id),
+      getWallet(),
       getWalletTransactions(user.id),
       listWithdrawals(user.id),
     ])
-    setBalance(bal)
+    setBalance(Number(bal?.balance ?? 0))
+    setEarnings(bal?.earnings ?? null)
     setTxs(transactions)
     setWithdrawals(wd)
   }
@@ -116,6 +119,25 @@ export default function WalletPage() {
             <Banknote className="h-4 w-4" />Withdraw to Pi
           </button>
         </div>
+
+        {/* أرباح البيع: تصل إلى محفظة Pi مباشرة، لا إلى الرصيد أعلاه */}
+        {earnings && (
+          <Link href="/payments" className="block rounded-2xl border border-border bg-card p-4 active:scale-[0.99]">
+            <div className="flex items-center justify-between">
+              <p className="text-[13px] font-bold">Sales and refunds</p>
+              <span className="text-[11px] font-semibold text-muted-foreground">See payments</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">This money goes straight to your Pi wallet.</p>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              {([["Held until delivery", earnings.held], ["On its way", earnings.onTheWay], ["Sent", earnings.sent]] as const).map(([label, n]) => (
+                <div key={label} className="rounded-xl bg-secondary/50 px-2 py-2.5">
+                  <p className="text-[15px] font-black">{hideBalance ? "★★★" : `${Number(n).toLocaleString("en-US", { maximumFractionDigits: 4 })}π`}</p>
+                  <p className="mt-0.5 text-[10px] text-muted-foreground">{label}</p>
+                </div>
+              ))}
+            </div>
+          </Link>
+        )}
 
         {/* طلبات السحب المعلّقة */}
         {withdrawals.filter(w => w.status === "pending").length > 0 && (

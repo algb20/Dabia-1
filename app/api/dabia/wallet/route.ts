@@ -17,6 +17,16 @@ export async function POST(req: NextRequest) {
   const meId = await resolveUserId(req, admin)
   if (!meId) return NextResponse.json({ balance: 0 }, { status: 401 })
 
-  const { data } = await admin.from("users").select("wallet_balance").eq("id", Number(meId)).maybeSingle()
-  return NextResponse.json({ balance: (data as any)?.wallet_balance ?? 0 })
+  const me = Number(meId)
+  const [{ data }, { data: held }, { data: outs }] = await Promise.all([
+    admin.from("users").select("wallet_balance").eq("id", me).maybeSingle(),
+    admin.from("orders").select("total_price").eq("seller_user_id", me).eq("escrow_status", "held").not("pi_payment_id", "is", null),
+    admin.from("seller_payouts").select("amount, status").or(`payee_user_id.eq.${me},and(payee_user_id.is.null,seller_user_id.eq.${me})`),
+  ])
+  const sum = (rows: any[] | null, k: string) => Math.round((rows ?? []).reduce((n, r) => n + Number(r[k] || 0), 0) * 1e7) / 1e7
+  return NextResponse.json({
+    balance: (data as any)?.wallet_balance ?? 0,
+    // ما يصل إلى محفظة Pi مباشرة: محجوز حتى الاستلام، ثم في الطريق، ثم وصل.
+    earnings: { held: sum(held, "total_price"), onTheWay: sum((outs ?? []).filter((o) => o.status !== "settled"), "amount"), sent: sum((outs ?? []).filter((o) => o.status === "settled"), "amount") },
+  })
 }

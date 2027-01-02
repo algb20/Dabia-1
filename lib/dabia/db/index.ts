@@ -1238,14 +1238,16 @@ export async function markNotificationsRead(userId: string): Promise<void> {
 // ═══════════════════════════════════════════════════════════════════════════════
 // الرصيد يُقرأ عبر /api/dabia/wallet — الهوية من الرمز، فلا يقرأ أحد رصيد غيره.
 // (عمود wallet_balance مُنع عن العميل على مستوى الأعمدة). userId يبقى للتوافق.
-export async function getWalletBalance(_userId: string): Promise<number> {
+export interface WalletSummary { balance: number; earnings: { held: number; onTheWay: number; sent: number } }
+export async function getWallet(): Promise<WalletSummary | null> {
   try {
     const headers = await buildAuthHeaders()
     const res = await fetch('/api/dabia/wallet', { method: 'POST', headers, body: '{}' })
-    if (!res.ok) return 0
-    const { balance } = await res.json()
-    return typeof balance === 'number' ? balance : 0
-  } catch { return 0 }
+    return res.ok ? await res.json() : null
+  } catch { return null }
+}
+export async function getWalletBalance(_userId: string): Promise<number> {
+  return Number((await getWallet())?.balance ?? 0)
 }
 
 // تسجيل معاملة محفظة + تحديث الرصيد ذرّياً عبر دالة موثوقة في القاعدة.

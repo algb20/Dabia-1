@@ -1,5 +1,6 @@
 // العروض والكوبونات والاستراحة والتنبيهات والإحصاءات ولوحة الإدارة — المسارات المنشورة.
 import { POST as store } from "../app/api/dabia/store/route"
+import { POST as wallet } from "../app/api/dabia/wallet/route"
 import { POST as admin } from "../app/api/dabia/admin/route"
 import { call, db, finish, t } from "./fake-db.mts"
 import { matchesSearch, productNews } from "../lib/dabia/alerts"
@@ -77,6 +78,12 @@ t("ولا يُحسم مرّتين", (await ad("disputeSettle", { disputeId: 5, o
 db.withdrawal_requests = [{ id: 1, user_id: 2, amount: 10, status: "pending" }]
 t("السحب بلا رقم معاملة يُرفض", (await ad("withdrawalClose", { requestId: 1, status: "paid" })).s === 400)
 t("رفض السحب يعيد الرصيد مرّة", (await ad("withdrawalClose", { requestId: 1, status: "rejected" })).s === 200 && db.users[1].wallet_balance === 15 && (await ad("withdrawalClose", { requestId: 1, status: "rejected" })).s === 409 && db.users[1].wallet_balance === 15)
+
+// المحفظة: ما بِيع يظهر مرّة واحدة، في مكان واحد
+db.orders = [{ id: 90, seller_user_id: 2, user_id: 1, total_price: 7, escrow_status: "held", pi_payment_id: "h" }, { id: 91, seller_user_id: 2, user_id: 1, total_price: 50, escrow_status: "held", pi_payment_id: null }]
+db.seller_payouts = [{ id: 1, seller_user_id: 2, payee_user_id: null, amount: 3, status: "pending" }, { id: 2, seller_user_id: 2, payee_user_id: null, amount: 4, status: "settled" }, { id: 3, seller_user_id: 2, payee_user_id: 1, amount: 9, status: "pending" }]
+r = await call(wallet, {}, "seller"); t("أرباح البائع: محجوز وفي الطريق ووصل", r.b.earnings.held === 7 && r.b.earnings.onTheWay === 3 && r.b.earnings.sent === 4, r)
+r = await call(wallet, {}, "buyer"); t("والمسترَدّ يظهر للمشتري وحده", r.b.earnings.onTheWay === 9 && r.b.earnings.held === 0, r)
 
 // تواريخ الباقة والترجمة
 const at = Date.parse("2027-01-10T00:00:00Z"), iso = (d: Date) => d.toISOString().slice(0, 10)
